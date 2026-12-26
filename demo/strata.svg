@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 700" fill="none" stroke="#ffcd9d">
+  <!-- Folded beds behind the opening caption until the scene preview arrives. -->
+  <defs>
+    <g id="bed" stroke-width="1">
+      <path d="M-20 142C174 49 267 270 472 197S735 -29 923 72S1091 164 1220 83"/>
+      <path d="M-20 148C174 57 267 278 472 204S735 -20 923 81S1091 170 1220 91" opacity=".54"/>
+      <path d="M-20 164C174 61 282 297 472 216S735 -14 923 98S1100 200 1220 99"/>
+      <path d="M-20 173C174 73 282 296 472 225S735 7 923 110S1100 207 1220 111" opacity=".6"/>
+    </g>
+    <g id="bank">
+      <use href="#bed"/>
+      <use href="#bed" transform="translate(0 62) scale(1 .94)" opacity=".55"/>
+      <use href="#bed" transform="translate(0 115) scale(1 .9)"/>
+      <use href="#bed" transform="translate(0 158) scale(1 .96)"/>
+    </g>
+  </defs>
+  <g opacity=".38" transform="rotate(-12 600 350) translate(-120 0) scale(1.2 1)">
+    <use href="#bank" y="-180"/>
+    <use href="#bank" y="46"/>
+    <use href="#bank" transform="translate(0 282) scale(1 .86)"/>
+    <use href="#bank" transform="translate(0 474) scale(1 .78)"/>
+    <use href="#bank" transform="translate(0 651) scale(1 .7)"/>
+  </g>
+</svg>

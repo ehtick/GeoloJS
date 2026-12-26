@@ -4,6 +4,8 @@
 
 ## Stone surfaces
 
+The demo shows a matching reference image during the first load when one is available. The first rendered view replaces it immediately. With data saving enabled in supported browsers, the demo skips the image. Later changes leave the previous scene visible and only show a caption for longer waits. Add `?clean` to omit both the toolbar and the loading overlay.
+
 The demo keeps each choice in the address bar. **Help → Copy scene link** captures the scene, variation, surface, detail, slider positions and other selections. Browser Back and Forward revisit earlier choices. The camera starts at its default angle when you reopen a link. **High**, **Mid** and **Low detail** select the `near`, `mid` and `far` meshes at the same camera distance. **Light mesh** uses the `game` profile, while **Full mesh** uses `full`.
 
 Choose **Shape** in **Cliff & creek**, **Cross-section**, **Individual stones** or **Field edge** to load a rock with its natural appearance. Use **Surface** to compare finishes on the same shape. Picking a rock again restores its own surface. A link such as `?surface=gneiss&view=stones` selects a suggested host. Add `&rock=limestone` to choose another. The host still determines fracture, bedding, collision, placement and the underlying vertex colors.
@@ -215,7 +217,7 @@ const placed = compile({ cliff, lod: 'mid', occlusion: { groundY: 0 } })
 
 ## Closed rock and game rendering
 
-The rock is a hollow triangle shell enclosing a volume. It has no internal grid after extraction. **Cross-section** shows the newly exposed face at z = 0. Use **Flip** to inspect the opposite side. Select **Try sandstone slab** when working with another rock to jump straight to the detachable slab. The cut closes the section for volume queries and contact tests. A freestanding rock can be viewed from behind.
+The rock is a hollow triangle shell enclosing a volume. It has no internal grid after extraction. **Cross-section** shows the newly exposed face at z = 0. Use **Flip** to inspect the opposite side. Select **Try sandstone slab** when working with another rock to jump straight to the detachable slab. Drag the slab to slide it along the cut. Drag the rest of the rock to orbit. The slider and the keyboard give the same control. The cut closes the section for volume queries and contact tests. A freestanding rock can be viewed from behind.
 
 An opaque bank can hide much of the shell. Keep the original buffers for collision, contact queries and growth, then derive a shorter index list for drawing.
 

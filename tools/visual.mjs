@@ -31,11 +31,33 @@ async function run(mode){
     if(m.type()==='error'&&!m.text().includes('WebGL Device Lost'))errors.push(m.text())
   })
   const gpu=mode==='gpu'||mode==='cabinet'
+  let resume
+  if(mode==='cabinet'){
+    const gate=new Promise(resolve=>{resume=resolve})
+    await page.route(url=>/\/worker(?:-[\w-]+)?\.js$/.test(url.pathname),async route=>{
+      await gate
+      await route.continue()
+    },{times:1})
+  }
   const startView=mode.startsWith('cabinet')?'':['bank','motion','portrait'].includes(mode)?'&view=field':mode==='section'?'&view=cut':
     mode==='gohrisch'?'&rock=gohrisch':'&view=outcrop'
   await page.goto(url+'?qa&'+(gpu?'':'gl')+(mode==='raw'?'&raw':'')+(mode==='closed-motion'?'&closed':'')+startView)
+  if(resume){
+    try{
+      await page.locator('#rock-preview').waitFor({state:'visible'})
+      await page.locator('#rock-preview').evaluate(img=>img.decode())
+      assert.equal(await page.locator('#load-status').innerText(),'Preparing scene')
+      assert.equal(await page.locator('#specimen').innerText(),'Organ pipes')
+      assert.ok(await page.locator('#load-status').evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=20))
+      await page.screenshot({path:dir+'/loading.jpg',quality:90})
+      // An impatient first gesture supersedes the worker that set the camera.
+      await page.locator('#process input').press('ArrowRight')
+    }finally{resume()}
+  }
   async function ready(){
     await page.waitForSelector('canvas[data-ready]',{timeout:90000})
+    assert.ok(await page.locator('#loading').isHidden())
+    assert.equal(await page.locator('canvas').getAttribute('aria-busy'),'false')
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())))))
     assert.ok(await page.evaluate(()=>{
       const {renderer,camera,scene}=study
@@ -55,6 +77,11 @@ async function run(mode){
     await page.screenshot({path:dir+'/'+name+'.jpg',quality:90})
   }
   await shot(mode)
+  if(resume)assert.ok(await page.evaluate(()=>{
+    const eye=study.camera.position.clone()
+    study.reset()
+    return eye.distanceTo(study.camera.position)<1e-6
+  }),'A slider move during startup must keep the opening camera')
   if(mode==='all'||mode==='gpu'||mode==='quick'){
     const current=()=>page.evaluate(()=>{
       const body=study.scene.children.at(-1).children.find(m=>m.userData.ranges)
@@ -176,6 +203,20 @@ async function run(mode){
     assert.ok(Math.abs((await side())-cutSide)<1e-5)
     assert.equal(await page.locator('canvas').getAttribute('data-hidden'),'0')
     const slider=page.locator('#separation')
+    // A straight pull on the visible slab moves it, while the camera stays put.
+    const box=await page.locator('canvas').boundingBox()
+    const eye=await page.evaluate(()=>study.camera.position.toArray())
+    const x=box.x+.545*box.width,y=box.y+.54*box.height
+    await page.mouse.move(x,y)
+    await page.mouse.down()
+    await page.mouse.move(x,y+128,{steps:5})
+    await page.mouse.up()
+    await ready()
+    assert.equal(await slider.inputValue(),'100')
+    assert.deepEqual(await page.evaluate(()=>study.camera.position.toArray()),eye)
+    await page.goBack()
+    await ready()
+    assert.equal(await slider.inputValue(),'74')
     await slider.focus()
     for (const [key,label,distance] of [['Home','refitted',0],['End','separated',2.6]]) {
       await slider.press(key)

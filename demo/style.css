@@ -5,9 +5,11 @@
   font:500 13px/1.3 "Segoe UI",Arial,sans-serif;color:var(--text);background:var(--base)
 }
 body{margin:0;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
-canvas{display:block;width:100%;height:0;flex:1;min-height:0;touch-action:none;cursor:grab}
+#viewer{position:relative;flex:1;min-height:0;overflow:hidden}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 canvas:active{cursor:grabbing}
-[hidden],.clean header{display:none!important}
+canvas.sliding{cursor:move}
+[hidden],.clean header,.clean #loading{display:none!important}
 header{
   --row:42px;--height:85px;--gap:12px;
   position:relative;z-index:1;anchor-name:--toolbar;
@@ -54,21 +56,22 @@ a svg{width:13px;height:13px}
 .palette{grid-area:palette;gap:2px}
 .palette button{padding-inline:9px;color:#d4dbda}
 .palette [aria-pressed=true]{color:#fff3e8;background:#ffbc8620;box-shadow:inset 0 0 0 1px #ffbc864f}
-.palette i{border-radius:50%;width:15px;height:15px;flex:none;border:1px solid #ffffff52;background:#586065 center/54px url('/assets/rock-materials/sandstone-albedo.webp')}
+.palette i{border-radius:50%;width:15px;height:15px;flex:none;border:1px solid #ffffff52;background:#586065 0 50%/400% 100% url('./swatches.png')}
 [data-kind=basalt] i{background:linear-gradient(115deg,#666f72 30%,#424a50 30% 62%,#252a30 62%)}
 [data-kind=concretion] i{background:radial-gradient(circle,#e8c377 18%,#6c5a45 24% 58%,#a29a8b 62%)}
 [data-kind=tufa] i{background:radial-gradient(circle at 30% 35%,#4f4737 12%,transparent 15%),radial-gradient(circle at 66% 60%,#4f4737 16%,transparent 19%),#a89c80}
 [data-kind=hoodoo] i{background:linear-gradient(#ead9c6 25%,#c4764c 25% 48%,#efe4d6 48% 62%,#b0603b 62%)}
 [data-kind=tsingy] i{background:repeating-linear-gradient(105deg,#8f9494 0 4px,#4d5253 4px 6px)}
-[data-rock=limestone] i{background-image:url('/assets/rock-materials/limestone-albedo.webp')}
-[data-rock=gohrisch] i{background-image:url('/assets/rock-materials/rock_face_diff_1k.jpg');filter:grayscale(.86) brightness(.74);background-position:24% 83%}
-[data-rock=granite] i{background-image:url('/assets/rock-materials/granite-albedo.webp')}
+[data-rock=limestone] i{background-position:66.667% 50%}
+[data-rock=gohrisch] i{background-position:33.333% 50%}
+[data-rock=granite] i{background-position:100% 50%}
 .parameters{grid-area:parameters;padding-left:var(--gap);border-left:1px solid var(--line);gap:6px}
 .parameters:not(:has(>:not([hidden]))){display:none}
 .mode{grid-area:mode}
 .hint{container-type:inline-size;flex:1;min-width:0}
 .hint span{display:flex;align-items:center;width:100%;justify-content:flex-end;color:var(--muted);font-size:12px;white-space:nowrap}
 @container (max-width:185px){.hint span{display:none}}
+@container (max-width:225px){.hint .slab-hint{display:none}}
 .hint i{width:3px;height:3px;border-radius:50%;background:#a3adaa;margin-inline:8px}
 .label,#process span,#refit span{font-size:12px;font-weight:500;color:var(--muted)}
 .label{margin-right:6px}
@@ -271,4 +274,79 @@ p{margin:0;color:#d3d9d9;line-height:1.45}
   .parameters #surface{width:129px}
   #process,#refit{flex:none}
   #try-slab{flex:none;padding-inline:4px}
+}
+
+/* The opening plate lives outside the render targets. Later changes leave
+   the current view interactive and show a small caption only for slow work. */
+#loading{
+  --inset:clamp(24px,6.6vw,120px);
+  position:absolute;inset:0;isolation:isolate;overflow:hidden;pointer-events:none;
+  display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;
+  padding:clamp(20px,7vh,84px) var(--inset);
+  color:#fff9ed;background:#182225
+}
+#loading[data-mode=opening]{background-image:url('./strata.svg');background-size:cover;background-position:center}
+#rock-preview{
+  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:55% 48%;
+  z-index:-2;filter:saturate(.79) contrast(1.09)
+}
+#loading[data-mode=opening]::before{
+  content:"";position:absolute;inset:0;z-index:-1;
+  background:linear-gradient(90deg,#0d181be6,#101a1f63 52%,transparent 86%),
+    linear-gradient(0deg,#10191efc,#0d171ce6 9%,#0d161c36 65%,#11202942)
+}
+.plate{max-width:min(750px,72vw);margin-bottom:clamp(30px,8vh,104px)}
+#locality{
+  display:flex;align-items:center;gap:14px;color:#ffca9b;
+  font:600 clamp(11px,1vw,14px)/1.4 Consolas,monospace;text-transform:uppercase;letter-spacing:.13em
+}
+#locality:not(:empty)::before{content:"";width:40px;height:2px;flex:none;background:currentColor}
+#specimen{font:400 clamp(54px,7.6vw,128px)/.99 Georgia,serif;letter-spacing:-.055em;margin-block:.18em .19em;text-wrap:balance}
+#observation{font-size:clamp(16px,1.43vw,22px);line-height:1.43;color:#e3e7e2;max-width:44ch;text-wrap:pretty}
+.load-line{display:flex;align-items:center;gap:14px;width:100%}
+.load-line svg{color:var(--accent);width:clamp(29px,2.7vw,43px);height:auto;flex:none}
+.load-line path{animation:strata 1.65s ease-in-out infinite both}
+.load-line path:nth-child(2){animation-delay:.19s}
+.load-line path:nth-child(3){animation-delay:.38s}
+@keyframes strata{0%,75%,100%{opacity:.42;transform:translateY(0)}35%{opacity:1;transform:translateY(-1.5px)}}
+#load-status{font-size:clamp(22px,2vw,34px);line-height:1.2;font-weight:600;letter-spacing:-.035em}
+#loading[data-mode=opening] .load-line::after{
+  content:"";flex:1;height:10px;margin-left:12px;
+  background:repeating-linear-gradient(90deg,#ffe5c488 0 1px,transparent 1px 52px) bottom/100% 10px no-repeat,
+    repeating-linear-gradient(90deg,#ffe5c459 0 1px,transparent 1px 10.4px) bottom/100% 5px no-repeat,
+    linear-gradient(90deg,#ffe5c477,#ffe5c42e) bottom/100% 1px no-repeat
+}
+#load-subject:empty,#loading:not([data-mode=opening]) .plate{display:none}
+#loading[data-mode=updating]{
+  top:auto;min-height:145px;background:linear-gradient(0deg,#091317cf,transparent);
+  padding:66px clamp(16px,3vw,54px) clamp(20px,4vh,46px);
+  animation:show-change .15s ease-out .24s backwards
+}
+#loading[data-mode=updating] svg{width:26px}
+#loading[data-mode=updating] strong{font-size:clamp(20px,1.65vw,26px)}
+#load-subject{font-size:16px;line-height:1.35;color:#f6d5b9}
+@keyframes show-change{from{opacity:0}to{opacity:1}}
+#loading[data-mode=unavailable]{pointer-events:auto;background:#101b20e8}
+#retry{margin-top:22px;background:var(--accent);color:var(--base);height:40px;padding-inline:16px}
+@media(max-width:680px){
+  #rock-preview{object-position:center}
+  #loading[data-mode=opening]::before{background:linear-gradient(0deg,#0b171aff,#0a151be0 33%,#0a161c42 84%)}
+  .plate{max-width:100%;margin-bottom:6vh}
+  #specimen{font-size:clamp(39px,12vw,66px);margin-block:.3em}
+  #locality{font-size:11px;gap:9px;letter-spacing:.09em}
+  #locality:not(:empty)::before{width:24px}
+  .load-line{gap:10px;flex-wrap:wrap}
+  #load-subject{width:100%;padding-left:36px;font-size:14px}
+  #loading[data-mode=opening] .load-line::after{margin-left:2px}
+}
+@media(max-height:520px){
+  #loading{padding:18px 5vw}
+  .plate{max-width:100%;margin-bottom:20px}
+  #observation{display:none}
+  #specimen{font-size:clamp(28px,10vh,52px);margin-bottom:0}
+  #load-status{font-size:20px}
+}
+@media(prefers-reduced-motion:reduce){
+  .load-line path{animation:none}
+  #loading[data-mode=updating]{animation:show-change 0s .24s backwards}
 }

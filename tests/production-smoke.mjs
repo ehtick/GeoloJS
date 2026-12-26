@@ -6,7 +6,8 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { Worker } from 'node:worker_threads';
 import { planLandscaping } from '../src/landscaping-planner.js';
-import { compile, surfaceData } from '../src/index.js';
+import { compile, surfaceData, laminaData, sandstonePores } from '../src/index.js';
+import { weatherData } from '../src/weather.js';
 
 const prefix='/GeoloJS/';
 const root=new URL('../dist/',import.meta.url);
@@ -110,6 +111,20 @@ try {
     worker.postMessage(request);
   });
   assert.deepEqual(tile,surfaceData(request.type,request));
+  await worker.terminate();
+  const fieldFile=entry.match(/bake-field-[\w-]+\.js/)[0];
+  worker=new Worker(new URL('./helpers/web-worker.mjs',import.meta.url),{
+    workerData:{entry:new URL('assets/'+fieldFile,root).href}
+  });
+  for (const [kind,generate] of Object.entries({weather:weatherData,beds:laminaData,pores:sandstonePores})) {
+    const bytes=await new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(new Error('Field worker timed out')),15000);
+      worker.once('message',data=>{clearTimeout(timer);data.error?reject(new Error(data.error)):resolve(data.result)});
+      worker.once('error',e=>{clearTimeout(timer);reject(e)});
+      worker.postMessage({kind,size:128});
+    });
+    assert.deepEqual(bytes,generate(128),kind+' bytes match the synchronous generator');
+  }
   console.log(`PASS production workers, JS MIME, material manifest and relative URLs at ${prefix}`);
 } finally {
   await worker?.terminate();

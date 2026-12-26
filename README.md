@@ -32,7 +32,7 @@ GeoloJS builds rock formations, loose stones and gravel from a seed and a handfu
 
 Every picture opens a live scene. In **Rock formations**, choose a shape and drag its slider. **New variation** generates another example. **Download 3D** saves the rocks as a GLB file.
 
-To explore a fracture, open **Cross-section** and drag **Move slab**. If you have a different rock selected, choose **Try sandstone slab**. **Flip** shows the opposite side.
+To explore a fracture, open **Cross-section** and drag the slab directly or use **Move slab**. Drag the wall to rotate the view. If you have a different rock selected, choose **Try sandstone slab**. **Flip** shows the opposite side.
 
 Use your browser’s Back button to undo a choice. **Help → Copy scene link** shares the current rock, surface, variation and slider settings. Camera movement stays local.
 
@@ -146,7 +146,7 @@ The [guide](docs/guide.md) covers every option, from process values and fracture
 
 Use Node.js 24 and run `npm ci` followed by `npm run dev`. Open [the local demo](http://127.0.0.1:8796/). Drag to rotate and scroll or pinch to zoom. **Reset** recenters the camera and **Tour** starts a short camera move. The example pauses when idle and caps motion at 60 fps. Use `?gl` to force WebGL 2, `?raw` for rock vertex colors or `?synthetic` to omit both optional scans. Start on a [shelf](https://maxliebscher.github.io/GeoloJS/?form=shelf), [cut pillar](https://maxliebscher.github.io/GeoloJS/?form=pillar&view=cut), [specimen group](https://maxliebscher.github.io/GeoloJS/?view=stones) or [measured field edge](https://maxliebscher.github.io/GeoloJS/?view=field). The parameters `rock`, `seed`, `lod` and `slope` also accept the values used by the example.
 
-To install your own build, run `npm pack` here, then install the resulting tarball in the consuming project with `npm install /path/to/geolojs-0.6.1.tgz`. Install `three@0.185.0` for the adapters. The core imports no renderer and has no clock, camera, editor, network requests or animation loop.
+To install your own build, run `npm pack` here, then install the resulting tarball in the consuming project with `npm install /path/to/geolojs-0.6.2.tgz`. Install `three@0.185.0` for the adapters. The core imports no renderer and has no clock, camera, editor, network requests or animation loop.
 
 The trailer renders from the same demo with `npm run film`. It needs ffmpeg.
 

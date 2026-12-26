@@ -7,15 +7,16 @@
 <link rel="stylesheet" href="./demo/style.css">
 </head>
 <body>
+<script>if(new URLSearchParams(location.search).has('clean'))document.body.classList.add('clean')</script>
 <header>
   <div class="primary">
     <div class="brand"><svg width="26" height="24" viewBox="0 0 35 31" fill="currentColor" aria-hidden="true"><path d="M1 18 13 3 26 1 32 9 19 10Z M1 21 20 13 32 12 34 17 20 19 4 26Z M5 29 21 22 34 20 30 27 17 30Z"/></svg><span>GeoloJS</span></div>
     <nav aria-label="Scenes">
       <button data-view="cabinet" aria-pressed="true" title="Explore columns, boulders and towers shaped by cooling or erosion"><span class="long">Rock formations</span><span class="short">Formations</span></button>
       <button data-view="outcrop" aria-pressed="false" title="Follow the same rock from a cliff to the stream below"><span class="long">Cliff & creek</span><span class="short">Cliff</span></button>
-      <button data-view="cut" aria-pressed="false" title="Look inside a cliff and slide out a sandstone slab"><span class="long">Cross-section</span><span class="short">Cutaway</span></button>
+      <button data-view="cut" aria-pressed="false" title="Switch to a cut through the cliff and slide out a sandstone slab"><span class="long">Cross-section</span><span class="short">Cutaway</span></button>
       <button data-view="stones" aria-pressed="false" title="Compare a boulder, a slab, standing stones and river pebbles"><span class="long">Individual stones</span><span class="short">Stones</span></button>
-      <button data-view="field" aria-pressed="false" title="See how loose stones rest on different slopes"><span class="long">Field edge</span><span class="short">Field</span></button>
+      <button data-view="field" aria-pressed="false" title="Explore two rows of stones along a field boundary and change the slope"><span class="long">Field edge</span><span class="short">Field</span></button>
     </nav>
   </div>
   <div class="quality">
@@ -31,7 +32,7 @@
     <button id="info" popovertarget="title" title="How to explore this scene" aria-label="Help and scene information"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.3 9a2.8 2.8 0 1 1 4.7 2c-1.2 1-2 1.1-2 2.5m0 3.2v.1"/></svg><span>Help</span></button>
     <a href="https://github.com/maxliebscher/GeoloJS" aria-label="GeoloJS on GitHub">GitHub <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
   </div>
-  <div id="stats" title="Triangle count and draw calls for the rocks, renderer and scene build time" aria-live="polite">Building preview…</div>
+  <div id="stats" title="Triangle count and draw calls for the rocks, renderer and scene build time" aria-live="polite"></div>
   <div class="selection">
     <div id="kinds" class="palette" role="group" aria-label="Formation type">
       <button data-kind="basalt" aria-pressed="true" title="Lava cools into columns and steps"><i></i><span class="long">Basalt columns</span><span class="short">Columns</span></button>
@@ -82,6 +83,26 @@
     <input id="share-url" aria-label="Scene link to copy" readonly hidden>
   </section>
 </header>
-<canvas aria-label="Interactive rock study. Drag to rotate and scroll or pinch to zoom."></canvas>
+<main id="viewer">
+  <canvas aria-busy="true" aria-label="Interactive rock study. Drag to rotate and scroll or pinch to zoom."></canvas>
+  <div id="loading" data-mode="opening">
+    <img id="rock-preview" alt="" decoding="async" fetchpriority="low" hidden>
+    <div class="plate">
+      <div id="locality"></div>
+      <div id="specimen"></div>
+      <p id="observation"></p>
+    </div>
+    <div class="load-line" role="status" aria-atomic="true">
+      <svg viewBox="0 0 35 31" fill="currentColor" aria-hidden="true">
+        <path d="M5 29 21 22 34 20 30 27 17 30Z"/>
+        <path d="M1 21 20 13 32 12 34 17 20 19 4 26Z"/>
+        <path d="M1 18 13 3 26 1 32 9 19 10Z"/>
+      </svg>
+      <strong id="load-status">Preparing scene</strong>
+      <span id="load-subject"></span>
+    </div>
+    <button id="retry" hidden>Reload scene</button>
+  </div>
+</main>
 <script type="module" src="./demo/main.js"></script>
 </body></html>

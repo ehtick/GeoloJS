@@ -2,7 +2,7 @@ import * as T from 'three/webgpu'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {mesh} from '../src/three.js'
 import {visibleIndices} from '../src/buried.js'
-import {stoneMaterial,weatherTexture,laminaTexture,sandstonePoreTexture} from '../src/webgpu.js'
+import {stoneMaterial,surfaceMaps} from '../src/webgpu.js'
 import {GeologyWorker,RefinementWorker} from '../src/client.js'
 import {planLandscaping} from '../src/landscaping-planner.js'
 import {makePlan,setting} from './world.js'
@@ -10,7 +10,8 @@ import {mossCover} from './moss.js'
 import {prepareAggregate} from './ground.js'
 import {cases,cabinetPlan,cabinetStage} from './cabinet.js'
 import {formations,surfaceTypes,lithologies} from '../src/index.js'
-import {surfaceMaps} from '../src/webgpu.js'
+import {preparing,shown,unavailable} from './loading.js'
+import {bindSlabDrag} from './slab-drag.js'
 import {readStudy,studyURL} from './study-url.js'
 
 const $=q=>document.querySelector(q),params=new URLSearchParams(location.search)
@@ -60,10 +61,11 @@ renderer.toneMapping=T.ACESFilmicToneMapping
 renderer.toneMappingExposure=1.03
 const worker=new GeologyWorker(),materials=new Map(),textures=new Map()
 const scans=!params.has('synthetic')
-const weather=weatherTexture()
-let laminae,erosionMap,sandstoneRelief
+const fields=new Map()
+let weather,graphics,erosionMap
+const weatherReady=field('weather',512).then(tile=>{weather=tile})
 let world,revision=0,frame=0,last=-Infinity,motion=null,ready=false,completed=0
-let section=null,changingSurface=false
+let section=null,changingSurface=false,displayed=0,needsFraming=true
 // Exploded view of the same joint at the section plane. Translation only.
 // Update the contiguous range for the slice without rebuilding the wall.
 function refit() {
@@ -71,7 +73,7 @@ function refit() {
   const {geometry,range}=section
   const {position,rockPosition}=geometry.attributes
   const start=3*range.vertex,count=3*range.vertices
-  const pull=Number(separation.value)*.026
+  const pull=Number(separation.value)*section.travel/100
   for(let k=start;k<start+count;k+=3) {
     position.array[k]=rockPosition.array[k]
     position.array[k+1]=rockPosition.array[k+1]
@@ -88,8 +90,9 @@ separation.addEventListener('input',()=>{
   refit()
 })
 separation.addEventListener('change',remember)
+bindSlabDrag(canvas,camera,controls,separation,()=>section,stop)
 function invalidate() {
-  if(!frame&&ready)frame=requestAnimationFrame(draw)
+  if(!frame&&ready&&world)frame=requestAnimationFrame(draw)
 }
 function draw(time) {
   frame=0
@@ -125,8 +128,14 @@ function draw(time) {
     scene.fog.far=span+(state.view==='cut'?10:7)
   }
   if(motion&&world?.userData.phase)world.userData.phase.value=(time-motion.start)*.001
-  renderer.render(scene,camera)
-  if(completed&&completed===revision&&!changingSurface){
+  try{renderer.render(scene,camera)}
+  catch(error){stop();fail(error);return}
+  // Reveal only a rendered frame from the current revision. Do not write to
+  // storage or the live region during camera motion.
+  const arriving=displayed===revision&&!changingSurface&&!canvas.dataset.ready
+  if(arriving)shown()
+  if(arriving&&completed===revision){
+    canvas.setAttribute('aria-busy','false')
     canvas.dataset.ready='true'
     sessionStorage.removeItem('geolo:context-retries')
   }
@@ -197,18 +206,46 @@ function reset() {
   controls.update()
   invalidate()
 }
+const box={}
 function resize() {
   const portrait=camera.aspect<1.1
   const width=Math.max(1,canvas.clientWidth),height=Math.max(1,canvas.clientHeight)
+  const budget=width/height<.93?1120000:2250000
+  const ratio=Math.min(1.75,devicePixelRatio,Math.max(1,Math.sqrt(budget/(width*height))))
+  // ResizeObserver reports the initial box again on the next frame.
+  if(ready&&width===box.width&&height===box.height&&ratio===box.ratio)return
+  Object.assign(box,{width,height,ratio})
   camera.aspect=width/height
   camera.updateProjectionMatrix()
-  const budget=camera.aspect<.93?1120000:2250000
-  renderer.setPixelRatio(Math.min(1.75,devicePixelRatio,Math.max(1,Math.sqrt(budget/(width*height)))))
+  renderer.setPixelRatio(ratio)
   renderer.setSize(width,height,false)
   if(world&&portrait!==(camera.aspect<1.1))reset()
   invalidate()
 }
 const asset=name=>'./assets/rock-materials/'+name
+// Keep the generator and its seeds identical to the standalone material helpers.
+// DataTexture adopts the worker's transferred buffer without a second copy.
+function field(kind,size){
+  if(!fields.has(kind)){
+    const job=new RefinementWorker(()=>new Worker(new URL('./bake-field.js',import.meta.url),{type:'module'}))
+    fields.set(kind,job.build({kind,size}).then(bytes=>{
+      const tex=tile(bytes,size,size)
+      if(kind==='pores')tex.userData.sandstoneRims=true
+      return tex
+    }).catch(error=>{fields.delete(kind);throw error}))
+  }
+  return fields.get(kind)
+}
+function tile(bytes,width,height,anisotropy=1){
+  const tex=new T.DataTexture(bytes,width,height)
+  tex.wrapS=tex.wrapT=T.RepeatWrapping
+  tex.magFilter=T.LinearFilter
+  tex.minFilter=T.LinearMipmapLinearFilter
+  tex.generateMipmaps=true
+  tex.anisotropy=anisotropy
+  tex.needsUpdate=true
+  return tex
+}
 // The optional originals stay separate on disk. Keep two linear maps on
 // the GPU, with normal XY in RG and roughness or height in B.
 async function packSurface(normal,scalar,channel,anisotropy) {
@@ -224,21 +261,13 @@ async function packSurface(normal,scalar,channel,anisotropy) {
   }
   const data=pixels(basis),values=pixels(detail)
   for(let k=0;k<data.length;k+=4)data[k+2]=values[k+channel]
-  const tex=new T.DataTexture(new Uint8Array(data.buffer),width,height)
-  tex.wrapS=tex.wrapT=T.RepeatWrapping
-  tex.magFilter=T.LinearFilter
-  tex.minFilter=T.LinearMipmapLinearFilter
-  tex.generateMipmaps=true
-  tex.anisotropy=anisotropy
-  tex.needsUpdate=true
-  return tex
+  return tile(new Uint8Array(data.buffer),width,height,anisotropy)
 }
 function loadMaps(rock) {
   const source={gohrisch:'sandstone',basalt:'granite',concretion:'limestone',badland:'limestone',karst:'limestone',tufa:'limestone'}[rock]??rock
   const files=scans&&source==='sandstone'?['diff','nor_gl','rough'].map(type=>'rock_face_'+type+'_1k.jpg'):
     ['albedo','normal-opengl','roughness'].map(type=>source+'-'+type+'.webp')
-  if(rock==='gohrisch')sandstoneRelief??=sandstonePoreTexture(768)
-  else if(scans)erosionMap??=packSurface('rock_pitted_mossy_nor_gl_1k.jpg','rock_pitted_mossy_disp_1k.jpg',0,2)
+  if(rock!=='gohrisch'&&scans)erosionMap??=packSurface('rock_pitted_mossy_nor_gl_1k.jpg','rock_pitted_mossy_disp_1k.jpg',0,2)
   if(!textures.has(source))textures.set(source,Promise.all([
     new T.TextureLoader().loadAsync(asset(files[0])).then(tex=>{
       tex.colorSpace=T.SRGBColorSpace
@@ -248,7 +277,7 @@ function loadMaps(rock) {
     }),
     packSurface(files[1],files[2],1,2)
   ]))
-  return Promise.all([textures.get(source),rock==='gohrisch'?sandstoneRelief:erosionMap])
+  return Promise.all([textures.get(source),rock==='gohrisch'?field('pores',768):erosionMap])
     .then(([[map,normal],surface])=>[map,normal,surface])
 }
 // Only bake selected surfaces. Share the pair across views and all LODs.
@@ -285,17 +314,18 @@ async function material(rock) {
   if(!materials.has(key)) materials.set(key,(async()=>{
     const joints=occlusion&&!cabinet&&(formation==='wall'||rock==='gohrisch')
     if(finish){
-      const surface=await loadFinish(finish)
+      const [surface]=await Promise.all([loadFinish(finish),weatherReady])
       const dry=['varnish','laterite','dune'].includes(finish)
       const mat=stoneMaterial(rock,{surface,weather,waterline,sourceCoordinates,occlusion,joints,
         moss:wild&&!dry?.38:0,debug:params.get('debug')})
       mat.userData.surfaceMean=surface.mean
       return mat
     }
-    const [map,normalRoughness,normalHeight]=await loadMaps(rock)
+    const [[map,normalRoughness,normalHeight],laminae]=await Promise.all([
+      loadMaps(rock),rock==='sandstone'?field('beds',768):null,weatherReady
+    ])
     const erosion=normalHeight?{normalHeight,tile:rock==='gohrisch'?.72:1,strength:{granite:.65,basalt:.5,concretion:.34,badland:.62,karst:.5}[rock]??(rock==='gohrisch'?1.14:.89),
       stochastic:occlusion&&params.has('stochastic')}:null
-    if(rock==='sandstone')laminae??=laminaTexture()
     return stoneMaterial(rock,{strength:cabinet?{basalt:.4,karst:.35}[rock]??.55:.87,map,normalRoughness,weather,erosion,waterline,
       tile:scans&&sandstone?2.38:undefined,faceScan:scans&&sandstone,
       moss:cabinet?({basalt:.52,karst:.3,concretion:.5,tufa:.4}[rock]??0):wild?(rock==='gohrisch'?.52:.94):occlusion?0:.32,debug:params.get('debug'),occlusion,sourceCoordinates,
@@ -320,17 +350,25 @@ async function legacy() {
   raw.colors=new Float32Array(raw.positions.length).fill(.42)
   return {cells:[raw],metrics:{triangles:raw.indices.length/3,drawCalls:1},fines:[]}
 }
+function beginLoad(surfaceOnly=false){
+  const {kind,variant,view,rock,surface}=state
+  delete canvas.dataset.ready
+  canvas.setAttribute('aria-busy','true')
+  preparing({state,legacy:params.has('legacy'),place:cases[kind].forms[variant],rock:names[rock],scene:views[view][0],
+    finish:$('#finish').hidden?null:surfaceTypes[surface]},surfaceOnly)
+}
 async function build(home=false) {
+  // A slider or detail change can supersede a scene before its first frame.
+  // Keep the new camera request until that scene actually replaces the old one.
+  needsFraming||=home
   const token=++revision
   changingSurface=false
   worker.cancel()
-  delete canvas.dataset.ready
   const {view,rock,lod,environment}=state
   const stage=view==='outcrop'&&environment==='graybox'
   section=null
   $('#export').disabled=true
-  stats.textContent='Preparing scene…'
-  canvas.setAttribute('aria-busy','true')
+  stats.textContent=''
   const cabinet=view==='cabinet'
   document.body.classList.toggle('cabinet',cabinet)
   $('#kinds').hidden=$('#variant').hidden=$('#process').hidden=$('#export').hidden=!cabinet
@@ -348,6 +386,7 @@ async function build(home=false) {
   const elbe=rock==='gohrisch'
   const forms=elbe?['wall','alcove']:rock==='sandstone'?['wall','shelf','pillar']:['wall']
   if(!forms.includes(state.form))state.form='wall'
+  beginLoad()
   for(const opt of $('#form').options) {
     opt.hidden=!forms.includes(opt.value)
     if(opt.value==='wall')opt.textContent=elbe?'Ledges':'Wall'
@@ -364,7 +403,7 @@ async function build(home=false) {
   const mat=material(cabinet?formations[state.kind].rock:rock)
   const gravel=view==='outcrop'?prepareAggregate(rock):null
   const game=['outcrop','cut'].includes(view)&&state.profile==='game'
-  const tiers=!game&&home&&['outcrop','cut'].includes(view)&&lod!=='far'&&!params.has('legacy')?['far',lod]:[lod]
+  const tiers=!game&&needsFraming&&['outcrop','cut'].includes(view)&&lod!=='far'&&!params.has('legacy')?['far',lod]:[lod]
   for(const tier of tiers) {
     const plan=cabinet?cabinetPlan(state):makePlan({...state,lod:tier})
     const slice=view==='cut'&&plan.cliff?.detach&&!params.has('legacy')
@@ -376,8 +415,13 @@ async function build(home=false) {
       (rock!=='sandstone'||view==='stones'||state.form==='wall')
     if(view!=='field'&&!cabinet)plan.occlusion={groundY:view==='outcrop'?-.15:0,resolution:game?192:tier==='far'?192:256,radius:.84,directions:game?10:tier==='near'?15:tier==='mid'?11:8}
     const t=performance.now()
-    const [result,surface,aggregate]=await Promise.all([params.has('legacy')?legacy():worker.build({...plan,revision:token}),mat,gravel])
-    if(!result||token!==revision)return
+    const batch=await Promise.all([
+      params.has('legacy')?legacy():worker.build({...plan,revision:token}),mat,gravel,weatherReady,graphics
+    ]).catch(error=>{
+      if(token===revision)throw error
+    })
+    if(token!==revision||!batch?.[0])return
+    const [result,surface,aggregate]=batch
     const elapsed=performance.now()-t
     if(slice) {
       // The exploded slab does not touch the studio ground. Remove the
@@ -405,7 +449,10 @@ async function build(home=false) {
         m.renderOrder=-2
       }
       if(slice) {
-        section={geometry:m.geometry,range:cell.ranges[0]}
+        section={object:m,geometry:m.geometry,range:cell.ranges[0],travel:2.6}
+        // The raycast bounds must include both extremes of the slider.
+        m.geometry.boundingBox.min.z-=section.travel
+        m.geometry.boundingBox.getBoundingSphere(m.geometry.boundingSphere)
         refit()
       }
       m.castShadow=m.receiveShadow=true;m.userData.shared=!params.has('raw')
@@ -447,7 +494,8 @@ async function build(home=false) {
     }
     dispose(world)
     world=next;scene.add(next)
-    if(home&&tier===tiers[0])reset()
+    displayed=token
+    if(needsFraming){reset();needsFraming=false}
     if(!cabinet)surfaceTitle()
     const captions={shelf:'Thin beds and a projecting ledge',pillar:'An isolated pillar split by steep joints'}
     if(!cabinet)$('#caption').textContent=slice?'The broken faces fit together tooth for tooth.':view!=='outcrop'?views[view][1]:
@@ -460,7 +508,6 @@ async function build(home=false) {
     invalidate()
     if(tier===lod) {
       completed=token
-      canvas.setAttribute('aria-busy','false')
       $('#export').disabled=!cabinet
       canvas.dataset.rockTriangles=triangles
     }
@@ -521,6 +568,10 @@ $('#export').onclick=async()=>{
 }
 function fail(e){
   canvas.setAttribute('aria-busy','false')
+  if(!canvas.dataset.ready){
+    displayed=0
+    unavailable()
+  }
   stats.textContent=e.message
   console.error(e)
 }
@@ -554,14 +605,17 @@ function updateGuide(){
   const {view}=state
   const slab=!$('#refit').hidden
   const hint={
-    cabinet:'Drag the slider to reshape the rock. New variation generates another example. Download 3D saves a GLB file.',
-    cut:slab?'Drag the Move slab slider to fit the piece back into the wall. Flip shows the other side.':
+    cabinet:'Drag the slider to reshape the rock. Download 3D saves a GLB file. Cross-section opens a separate cliff model.',
+    cut:slab?'Drag the slab itself or use Move slab. Drag the wall to rotate it. Flip shows the other side.':
       'Choose Try sandstone slab to pull a piece out of the wall. Flip shows the other side.',
     outcrop:'Pick a rock for its shape and natural color. Surface changes only the finish. Choose a rock again to restore its own surface.',
     stones:'Compare the same rock as a boulder, a slab and river pebbles. Surface changes the finish on every piece.',
     field:'Slope changes the ground. Measured uses the original heights. Compare the stones on flat or steeper ground.'
   }
   $('#tip').textContent=hint[view]
+  $('.hint span').classList.toggle('slab-hint',slab)
+  $('.hint span').firstChild.textContent=slab?'Drag slab to move ':'Drag to rotate '
+  $('.hint span').lastChild.textContent=slab?' Drag wall to rotate':' Scroll to zoom'
   $('#detail-tip').textContent=$('#profile').hidden?
     'Low detail uses fewer triangles.':'Low detail uses fewer triangles. Try Light mesh for games or Full mesh for close-ups.'
   $('#finish').classList.toggle('custom',!!state.surface)
@@ -594,7 +648,7 @@ async function changeSurface(){
   if(!world||completed!==revision)return build().catch(fail)
   const before=revision,type=state.surface
   changingSurface=true
-  delete canvas.dataset.ready
+  beginLoad(true)
   try {
     const mat=await material(state.rock)
     if(before!==revision||type!==state.surface)return
@@ -641,19 +695,20 @@ canvas.addEventListener('webglcontextlost',event=>{
   delete canvas.dataset.ready
   worker.cancel()
   const tries=Number(sessionStorage.getItem('geolo:context-retries')||0)
-  if(tries>=2){stats.textContent='Graphics unavailable. Reload to retry.';return}
+  if(tries>=2){unavailable();stats.textContent='Graphics unavailable. Reload to retry.';return}
+  unavailable(true)
   sessionStorage.setItem('geolo:context-retries',String(tries+1))
   stats.textContent='Restoring graphics…'
   setTimeout(()=>location.reload(),350)
 })
-async function start(){
-  if(params.has('clean'))document.body.classList.add('clean')
+async function initGraphics(){
   await renderer.init()
   canvas.dataset.backend=renderer.backend.isWebGPUBackend?'WebGPU':'WebGL 2'
   resize()
   ready=true
   layout.observe(canvas)
-  if(params.has('qa'))window.study={scene,camera,renderer,controls,state,build,reset,invalidate,T,sun,loadMaps,weather,stoneMaterial}
-  await build(true)
 }
-start().catch(fail)
+// Renderer startup, geometry, material fields and texture fetches are independent.
+graphics=initGraphics()
+if(params.has('qa'))window.study={scene,camera,renderer,controls,state,build,reset,invalidate,T,sun,loadMaps,get weather(){return weather},stoneMaterial}
+build(true).catch(fail)
