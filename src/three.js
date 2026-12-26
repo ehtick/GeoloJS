@@ -1,4 +1,4 @@
-import {BufferAttribute,BufferGeometry,Mesh,MeshStandardMaterial,DataTexture,RGBAFormat,RedFormat,RepeatWrapping,LinearMipmapLinearFilter,LinearFilter} from 'three'
+import {DoubleSide,BufferAttribute,BufferGeometry,Mesh,MeshStandardMaterial,DataTexture,RGBAFormat,RedFormat,RepeatWrapping,LinearMipmapLinearFilter,LinearFilter} from 'three'
 import {gravelData} from './gravel.js'
 export {addTriplanarProjection} from './landscaping-materials.js'
 
@@ -79,4 +79,48 @@ export function gravelTexture(fines,options) {
 export function gravelMaps(fines,options) {
   const data=Array.isArray(fines)?gravelData(fines,options):fines
   return {map:tileTexture(data.albedo,data),normalMap:tileTexture(data.normals,data)}
+}
+
+// Object coordinates measured in metres. Avoid UV seams on returns and roots.
+export function soilMaterial() {
+  const material=new MeshStandardMaterial({vertexColors:true,roughness:.96,side:DoubleSide})
+  material.onBeforeCompile=shader=>{
+    shader.vertexShader='varying vec3 soilPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\nsoilPoint=position;')
+    shader.fragmentShader=`
+      varying vec3 soilPoint;
+      float soilHash(vec3 p) {
+        p=fract(p*vec3(.1031,.1030,.0973));
+        p+=dot(p,p.yzx+33.33);
+        return fract((p.x+p.y)*p.z);
+      }
+      float soilNoise(vec3 p) {
+        vec3 i=floor(p),f=fract(p);
+        f=f*f*(3.-2.*f);
+        vec3 a=vec3(1.,0.,0.);
+        return mix(mix(mix(soilHash(i),soilHash(i+a),f.x),
+                       mix(soilHash(i+a.yxz),soilHash(i+a.xxy),f.x),f.y),
+                   mix(mix(soilHash(i+a.yzx),soilHash(i+a.xyx),f.x),
+                       mix(soilHash(i+a.yxx),soilHash(i+1.),f.x),f.y),f.z)-.5;
+      }
+    `+shader.fragmentShader.replace('#include <color_fragment>',`
+      #include <color_fragment>
+      float footprint=length(fwidth(soilPoint));
+      vec3 q=mat3(.36,.48,-.8,-.8,.60,0.,.48,.64,.60)*soilPoint;
+      float grains=soilNoise(q*485.)*(1.-smoothstep(.001,.004,footprint));
+      float grit=soilNoise((q.zxy+soilPoint.yzx)*873.)*(1.-smoothstep(.00045,.0023,footprint));
+      float fleck=soilNoise(q.yzx*158.)*(1.-smoothstep(.004,.012,footprint));
+      float inclusion=smoothstep(.22,.39,grains+grit*.46);
+      diffuseColor.rgb*=max(.12,1.+grains*.84+grit*1.08+fleck*.48);
+      diffuseColor.rgb+=vec3(.18,.139,.085)*inclusion;
+    `).replace('#include <normal_fragment_maps>',`
+      #include <normal_fragment_maps>
+      float height=.0016*fleck+.0008*grains+.00029*grit;
+      vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
+      vec3 rx=cross(dy,normal),ry=cross(normal,dx);
+      float det=dot(dx,rx);
+      normal=normalize(normal-sign(det)*(dFdx(height)*rx+dFdy(height)*ry)/max(abs(det),1.e-10));
+    `)
+  }
+  return material
 }
