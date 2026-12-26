@@ -39,7 +39,8 @@ async function run(mode){
       await route.continue()
     },{times:1})
   }
-  const startView=mode.startsWith('cabinet')||mode.startsWith('explore')?'':['bank','motion','portrait'].includes(mode)?'&view=field':mode==='section'?'&view=cut':
+  const arch=mode.startsWith('arch-')?mode.slice(5):null
+  const startView=arch?'&kind=arch&variant='+arch:mode.startsWith('cabinet')||mode.startsWith('explore')?'':['bank','motion','portrait'].includes(mode)?'&view=field':mode==='section'?'&view=cut':
     mode==='gohrisch'?'&rock=gohrisch':'&view=outcrop'
   await page.goto(url+'?qa&'+(gpu?'':'gl')+(mode==='raw'?'&raw':'')+(mode==='closed-motion'?'&closed':'')+startView)
   if(resume){
@@ -180,8 +181,33 @@ async function run(mode){
       assert.ok(await page.locator('#gallery').isHidden())
       await touch.detach()
     }
+    await page.click('#browse')
+    await page.locator('#shelves button',{hasText:'Formations'}).click()
+    await page.locator('#catalogue button',{hasText:'Sandstone gate'}).click()
+    await shot(mode+'-gate')
+    assert.equal((await state()).variant,'gate')
+    const [archFile]=await Promise.all([page.waitForEvent('download'),page.click('#export')])
+    assert.equal(archFile.suggestedFilename(),'geolojs-arch-gate-42-near.glb')
+    const model=await readFile(await archFile.path())
+    const arch=JSON.parse(model.toString('utf8',20,20+model.readUInt32LE(12)))
+    assert.equal(arch.meshes.length,1,'Exclude foliage, water and the scale pole')
+    const extras=arch.nodes.find(n=>n.extras?.geolojs).extras.geolojs
+    assert.equal(extras.formation.form,'gate')
+    assert.equal(extras.colliders.length,16)
+    assert.equal(extras.contactFootprints.length,2)
+    assert.equal(extras.material,'gohrisch')
+    assert.equal(arch.accessors[arch.meshes[0].primitives[0].indices].count,3*Number(await page.locator('canvas').getAttribute('data-rock-triangles')))
+    for(const variant of ['bridge','seaArch']){
+      await page.click('[data-kind=arch]')
+      await shot(mode+'-'+variant)
+      assert.equal((await state()).variant,variant)
+      assert.equal(await page.locator('#variant').inputValue(),variant)
+    }
+    assert.ok(await page.evaluate(()=>study.scene.getObjectByName('Tidal water')?.geometry.index.count===6))
+    await page.goBack();await ready()
+    assert.equal((await state()).variant,'bridge')
     assert.deepEqual(errors,[])
-    console.log('PASS gallery, water, edited bank GLB, Back, slab and soil')
+    console.log('PASS gallery, water, edited bank GLB, Back, slab, soil, arch cycle and portal GLB')
   }else if(mode.startsWith('cabinet')) {
     const count=()=>page.locator('canvas').getAttribute('data-rock-triangles').then(Number)
     const settled=async()=>{await page.waitForFunction(()=>canvasReady(),null,{timeout:60000});await ready()}
@@ -483,10 +509,10 @@ async function run(mode){
       await (await import('node:fs/promises')).writeFile(dir+'/seed-'+seed+'.jpg',Buffer.from(sheet.split(',')[1],'base64'))
     }
     assert.equal(errors.length,0)
-  } else if(['motion','outcrop-motion','closed-motion'].includes(mode)) {
+  } else if(arch||['motion','outcrop-motion','closed-motion'].includes(mode)) {
     if(mode==='motion')await page.click('[data-view=field]')
     await ready()
-    const report=await page.evaluate(async wall=>{
+    const report=await page.evaluate(async ({wall,arch})=>{
       const {T,scene,camera,renderer,state,build}=study
       const variants=[]
       const matte=new T.MeshBasicMaterial({color:0xffffff})
@@ -499,7 +525,7 @@ async function run(mode){
         const copy=object.clone();copy.geometry=object.geometry.clone()
         copy.castShadow=copy.receiveShadow=false
         if(wall){
-          const cliff=copy.userData.ranges.find(r=>r.id==='cliff')
+          const cliff=copy.userData.ranges.find(r=>r.id===(arch??'cliff'))
           copy.geometry.setDrawRange(cliff.start,cliff.count)
         }
         variants.push(copy)
@@ -544,7 +570,7 @@ async function run(mode){
       // Otherwise the test compares two different sets of buried triangles.
       // The closed-motion pass also checks the entire shell in isolation.
       let ground=null,groundTriangles=0
-      if(wall&&!new URLSearchParams(location.search).has('closed')) {
+      if(wall&&!arch&&!new URLSearchParams(location.search).has('closed')) {
         const grid=scene.children.at(-1).children.find(m=>m.geometry?.attributes.trailDistance)
         ground=new T.Mesh(grid.geometry,new T.MeshBasicMaterial({color:0}))
         groundTriangles=ground.geometry.index.count/3
@@ -554,7 +580,10 @@ async function run(mode){
       let total=0,frames=0
       for(let j=0;j<=32;j++) {
         const d=wall?9+2.7*j:6+1.23*j
-        if(wall) {
+        if(arch){
+          camera.position.set(-.29*d,.12*d+2,d)
+          camera.lookAt(0,3.2,0)
+        }else if(wall) {
           camera.position.set(-.31*d,.2*d+1.3,d)
           camera.lookAt(-.2,1.71,0)
         }else{
@@ -604,7 +633,7 @@ async function run(mode){
       ground?.material.dispose()
       study.reset()
       return {samples,cpuSubmissionMs:total/frames,frames,postDraws,postTriangles,groundTriangles}
-    },mode!=='motion')
+    },{wall:mode!=='motion',arch})
     console.log(report)
     assert.equal(report.frames,35)
     for(const s of report.samples) {

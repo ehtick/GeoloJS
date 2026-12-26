@@ -62,6 +62,9 @@ const blade = formation({ kind: 'tsingy', form: 'blade', lod: 'near' })
 
 | `kind` / rock | `form` | Process, 0 to 1 | Default triangles near / mid / far |
 | --- | --- | --- | ---: |
+| `arch` / gohrisch | `gate` | `erosion` | 24,768 / 6,240 / 1,584 |
+| `arch` / sandstone | `bridge` | `erosion` | 24,768 / 6,240 / 1,584 |
+| `arch` / limestone | `seaArch` | `erosion` | 24,768 / 6,240 / 1,584 |
 | `basalt` / basalt | `organ` | `cooling` | 27,852 / 13,368 / 6,812 |
 | | `rosette` | | 25,118 / 7,484 / 3,816 |
 | | `causeway` | | 28,684 / 7,818 / 4,340 |
@@ -82,12 +85,41 @@ const blade = formation({ kind: 'tsingy', form: 'blade', lod: 'near' })
 The counts are for seed 42. Fast cooling makes more and slimmer columns and can double the basalt counts. Rebuild cached formations and granite outcrops when upgrading from the initial 0.5 release. Basalt columns now retain the same break positions and count across tiers, including the upper tier of the organ pipes.
 
 - A formation is a set of closed bodies in one buffer. `parts` gives the index and vertex range of each column, tower or blade. Parts overlap where rock meets rock. There is no lattice behind these shapes, so edges stay crisp at low counts.
-- `compile` returns `colliders`, one convex prism per part with an XZ `footprint`, `bottom` and `top`. The prisms leave the tsingy passage free for a body of 0.3 m radius. They enclose undercuts, so use the mesh where a player should stand below a mushroom cap.
+- `compile` returns `colliders`, convex prisms with an XZ `footprint`, `bottom` and `top`. An arch has 16 prisms. Other formations have one per part. The prisms leave the tsingy passage free for a body of 0.3 m radius. They enclose undercuts, so use the mesh where a player should stand below a mushroom cap.
 - `formations` lists the kinds, forms, default sizes and process values. `processOf(kind, form)` names the control. `columnWidth(cooling)` gives the mean column width in metres.
 - Formations stand in the ground by `root` metres, 0.7 by default. Concretions and tufa lie loose and settle like other stones. Set `loose` to choose.
-- Each formation dimension must be positive and at most 32 m. The standard sizes fit within 9 m.
+- Each formation dimension must be positive and at most 32 m. The widest standard size is the 13.6 m desert arch.
 - For a tufa cascade, use `restOn` to place a `ledge` across supporting pieces. Use `loose: false` and an `embed` for upright pillars. Pockets darken the vertex colors. The material uses the `weather` map to resolve fine pores.
 - `kind: 'drum'` on a piece makes a broken column segment. Set `pigment: [r, g, b]` on a piece to tint talus like its parent formation.
+
+## Natural arches
+
+```js
+import { compile, sampleMask } from 'geolojs'
+
+const world = compile({
+  seed: 42, lod: 'mid', joints: true,
+  formations: [{ id: 'pass', kind: 'arch', form: 'gate', erosion: .58, mask: true }]
+})
+const rock = world.objects[0]
+const passage = sampleMask(rock.mask, 0, 0) // zero depression and gravel
+```
+
+The left pier, roof, underside and right pier form one closed mesh. The passage runs along local Z, with the ground at Y = 0. Use `yaw` to turn it. The stock `gate` has broad weathered beds, `bridge` has a curved sandstone fin and `seaArch` has an asymmetric opening in tilted limestone. Raising `erosion` widens the passage and deepens local cuts. This is a shape control. It does not predict structural stability.
+
+Use `rock.colliders` for coarse physics. The single `collision` box and `footprint` cover the entire span for spatial queries. The convex `contactFootprints` of a fixed arch and its optional mask follow the ground at each foot. An unusual terrain or a custom size can close the gap or leave a foot unsupported. Inspect `supports` and test clearance for the host's character controller.
+
+The lower tiers retain subsets of the original ring samples, including all six local bounds, the summit and the angular boundaries of each collider. Read `formation(...).peak` in local coordinates and `rock.peak` in world coordinates after placement. Run `npm run benchmark:formations -- arch` to check five seeds at three erosion settings per tier. The tests sweep a 0.3 m radius, 1.95 m tall player through the stock collider layouts and check the demo camera path against the actual mesh.
+
+For a single gate, `compile` returns the following rock buffers. Each time is the median of seven synchronous runs on Node.js 24.14.0 after a warm-up, using seed 42, id `gate` and the default erosion. Optional occlusion, traces, debris, contact metadata and rendering are excluded from the byte counts.
+
+| Tier | CPU median | Rock triangles | Buffer bytes | Rock draws |
+| --- | ---: | ---: | ---: | ---: |
+| Near | 57.5 ms | 24,768 | 743,136 | 1 |
+| Mid | 17.3 ms | 6,240 | 187,296 | 1 |
+| Far | 9.0 ms | 1,584 | 47,616 | 1 |
+
+In the demo, **Tour** passes through the opening and around the far side. **Download 3D** includes the rock and fallen stones with vertex colors. The group node stores `extras.geolojs` with the recipe, material, collider prisms and contact outlines in metres. The vegetation, studio floor, water, scale pole and shader detail stay in the demo.
 
 ## Banks and cuts
 
@@ -277,7 +309,7 @@ The default sandstone creek at seed 42 uses one rock draw per tier. The wall is 
 
 These are triangle counts. The demo limits small debris independently of the wall and covers fine aggregate with a metric material. `?closed` includes buried faces. `?closed&dense` disables the reduction pass on the selected lattice. `?profile=full` uses finer sampling for close inspection and targets 76,000 triangles near and 44,000 mid for the uncut creek wall.
 
-The water reflects a coarse bank and the surroundings through a reduced planar view. Ripples follow the stream course and sampled bed depth. The surface omits fine debris from reflections and uses approximate optical absorption. Its phase advances during the camera traverse.
+The water reflects a coarse bank and the surroundings through a reduced planar view. Two filtered slope fields follow the stream course and sampled bed depth. The surface omits fine debris from reflections and uses approximate optical absorption. Its phase advances during the camera traverse.
 
 ## Ground and contacts
 
@@ -288,6 +320,46 @@ If your terrain is an irregular mesh, pass its own triangles instead: `terrain: 
 Loose pieces settle vertically. The solver tests projected facet intersections, including edge crossings. `embed` controls terrain penetration in metres. Use `restOn: ['left','right']` after defining earlier supports. A capstone without an explicit tilt searches for a two-contact angle around its transverse axis. A slab resting on one previous piece searches for an angle touching both the piece and the ground. Place supports along its local X axis. Inspect the returned contacts if a span is unreachable. This is a geometric placement solver. It does not simulate friction, tipping or arbitrary rigid-body collisions. Explicit pieces may overlap unless the host specifies their support relationships or keeps them apart.
 
 Enable `mask` for a footprint with depth and apron. `sampleMask` returns positive depression in metres and a 0–1 gravel weight. The host chooses how to blend these into its terrain.
+
+## Vegetation and ground cover
+
+```js
+import { growthSites } from 'geolojs'
+
+const candidates = growthSites(wall, {
+  seed: 71, spacing: .19, minUp: .54, waterLevel: wall.waterLevel
+})
+const ledges = candidates.filter(s => s.soil + s.fracture > .24 && s.wet < .8)
+```
+
+Pass a `cliffLine` result or any indexed mesh with XYZ `positions` and triangle `indices`. The sampler places one jittered candidate per horizontal grid cell and keeps the highest eligible hit. `minUp` is the minimum Y component of the unit face normal. Use `minY`, `maxY` and `waterLevel` for elevation limits. The default spacing is 0.22 m. For a fixed seed and spacing, a surviving `key` retains its XZ location across remeshing. Reproject for each tier to update height and normal.
+
+Each result contains `key`, `x`, `y`, `z`, `normal` and four interpolated values in [0, 1]. Without a packed `masks` array, `soil`, `wet`, `fracture` and `cover` are zero. The optional `triangles` selection uses triangle numbers relative to the supplied index buffer. To use a compiled object's `growth` list, slice the cell indices to that object's range first.
+
+```js
+const cell = world.cells.find(c => c.key === rock.cell)
+const { start, count } = cell.ranges.find(r => r.id === rock.id)
+const sites = growthSites({
+  positions: cell.positions,
+  indices: cell.indices.subarray(start, start + count)
+}, { triangles: rock.growth, seed: 42 })
+```
+
+Sample large worlds in patches. Each call accepts up to two million triangles, eight million grid visits and 250,000 returned sites. The host chooses how to render, thin or merge the resulting points. The demo batches tufts, ferns, shrubs and dangling roots into a single cutout mesh per bank or arch.
+
+## Fine fractures
+
+```js
+import { fractureTexture, stoneMaterial } from 'geolojs/webgpu'
+
+const fractures = fractureTexture()
+const material = stoneMaterial(cell.material, {
+  fractures, joints: !!cell.joints, sourceCoordinates: !!cell.rockPositions
+})
+// Dispose of the shared texture after its last material retires.
+```
+
+`fractureData(size = 768, seed = 157)` from `geolojs` supplies the same linear RGBA8 bytes without Three.js. The tile spans four metres. Red contains the cavity, green the chipped lip and blue and alpha the two slopes, with 128 as neutral. Sizes from 64 to 2,048 are valid. The default base level uses 2.25 MiB. Share one filtered texture across rocks and tiers. Metric projection follows the unbroken rock if source coordinates are available. These fine marks affect shading only. They are independent of the mesh joint traces and collision volumes.
 
 ## Streams and moisture
 
@@ -385,7 +457,7 @@ One local run of the measured slope on Node.js 24.14.0 gave the following result
 
 The field-edge numbers exclude terrain, vegetation, lighting passes and the river scene. The benchmark reports median synchronous CPU time over seven measured builds after warm-up and writes `output/feldrain.json`. The time in the demo includes worker startup and may include texture loading.
 
-The browser suite follows 33 camera positions over the field edge, the exposed wall with terrain depth, and the complete freestanding shell. At each LOD transition it also renders the previous level at the same pose. Two unlit masks isolate outline coverage and symmetric edge distance at 960 × 600. A separate comparison uses the shaded pixels. Rock draw counts exclude terrain and the canvas color conversion pass.
+The browser suite follows 33 camera positions over the field edge, the exposed wall with terrain depth, the complete freestanding shell and each of the three arch openings. At each LOD transition it also renders the previous level at the same pose. Two unlit masks isolate outline coverage and symmetric edge distance at 960 × 600. A separate comparison uses the shaded pixels. On the arch path, tier changes at camera Z = 36 m and 68.4 m must stay within two pixels at the 95th percentile and below 5% changed coverage. The test isolates the arch from the scale pole, loose rocks and vegetation. Rock draw counts exclude terrain and the canvas color conversion pass.
 
 Run `npm run benchmark:creek` after a production build. Add `-- --gpu` for WebGPU, or compare builds with `npm run benchmark:creek -- ../previous-build .`. Both directories need a built `dist`. Comparisons alternate the two builds over four 31-frame passes at 1280 × 720. The timing includes CPU submission, rendering, color conversion and a synchronous one-pixel readback. Geometry counts include the reflection pass and exclude the static shadow map update.
 

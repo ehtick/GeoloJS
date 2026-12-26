@@ -1,14 +1,15 @@
 import * as T from 'three/webgpu'
 import {vec2,vec3,float,uniform,texture,attribute,positionWorld,normalWorldGeometry,cameraViewMatrix,mix,smoothstep} from 'three/tsl'
 import {mesh} from '../src/three.js'
-import {stream} from '../src/geology.js'
+import {fractureRelief} from '../src/fracture-relief.js'
+import {bankGrowth} from './growth.js'
 import {contactMap} from './ground.js'
-import {streamSurface} from './water.js'
+import {river} from './water.js'
 import {woodland} from './forest.js'
 
 // The wall carries the structural colour, soil, capillary front, grooves
 // and growing surface. Only the fine relief is sampled by the shader.
-function bankMaterial(weather,kind,debug,skin,stage,fallen=false){
+function bankMaterial(weather,kind,debug,skin,stage,fractures,fallen=false){
   const n=normalWorldGeometry.normalize(),p=positionWorld
   const masks=attribute('bankMask','vec4')
   const channel={soil:'r',wet:'g',fracture:'b',cover:'a'}[debug]
@@ -37,10 +38,17 @@ function bankMaterial(weather,kind,debug,skin,stage,fallen=false){
   const wet=damp.max(masks.y)
   const dark=masks.z.mul(.46).add(wet.mul(.18)).add(scar.mul(.37)).clamp(0,.64)
   const layer=beds.mul(seam).mul(masks.x.oneMinus())
-  const chlorophyll=smoothstep(.57,.72,large.r.add(small.g.mul(.22)).add(masks.w.mul(.64)))
-    .mul(smoothstep(.18,.79,n.y.add(masks.x.mul(.28)))).mul(wet.oneMinus())
+  // Grass starts in the soil cap, then thins into mats on ledges. Fine
+  // grain breaks up the boundary so it will not follow a row of vertices.
+  const margin=large.r.mul(.46).add(small.g.mul(.34)).add(fine.b.mul(.2)).sub(.5)
+  const green=masks.a.add(margin.mul(1.63)).add(masks.r.mul(.25))
+  const turf=smoothstep(.22,.91,green).mul(smoothstep(-.52,.38,n.y.add(masks.r.mul(.44))))
+  const pocket=smoothstep(.39,.75,n.y.add(margin.mul(1.24)).add(masks.b.mul(.43)))
+    .mul(smoothstep(.42,.78,large.r.add(small.g.mul(.29)).add(masks.b.mul(.21))))
+  const chlorophyll=turf.max(pocket.mul(kind==='chalk'?.34:kind==='slate'?.58:.76)).mul(wet.oneMinus())
   const rock=base.mul(tint.add(layer).add(rill.mul(.34)).add(1)).mul(dark.oneMinus())
-  const cover=vec3(.101,.123,.039).mul(tint.add(.87)).mul(large.r.mul(.76).add(.53))
+  const cover=mix(vec3(.045,.054,.018),vec3(.156,.196,.05),smoothstep(.29,.83,large.g.add(margin)))
+    .mul(tint.add(.93)).mul(fine.r.mul(.71).add(.64))
   // Match the engraved microstructure to the dip. The same texels supply
   // grain, normals and roughness, with mip filtering at grazing angles.
   // Warp in metres with a low-frequency field. Grain in this offset makes
@@ -69,13 +77,23 @@ function bankMaterial(weather,kind,debug,skin,stage,fallen=false){
     const wash=smoothstep(.48,.89,channel.add(rill.mul(.49))).mul(masks.x.oneMinus())
     painted=painted.mul(vec3(1).sub(vec3(.24,.34,.45).mul(wash)))
   }
-  m.colorNode=mix(painted,cover,chlorophyll.mul(fallen?.14:.57))
+  // Match the angle of the shear planes. A patch of soil or lichen
+  // conceals most of the opening without erasing the chipped edges.
+  const exposed=masks.x.oneMinus().mul(chlorophyll.mul(-.71).add(1))
+  const aperture=large.g.add(masks.z.mul(.69)).add(.34).clamp(.24,1).mul(exposed)
+  const split=fractures?fractureRelief(fractures,q,weight,aperture,dip):null
+  if(split)painted=painted.mul(split.tint)
+  m.colorNode=mix(painted,cover,chlorophyll.mul(fallen?.14:.84))
     .mul(damp.sub(masks.y).max(0).mul(-.36).add(1))
   m.roughnessNode=mix(relief.b,float(.41),wet)
   const [x,y,z]=packed.map(a=>a.rg.mul(2).sub(1))
-  const detail=mix3([vec3(0,x.y,x.x),vec3(y.x,0,y.y),vec3(z.x.sub(z.y.mul(dip)),z.y,0)])
+  let detail=mix3([vec3(0,x.y,x.x),vec3(y.x,0,y.y),vec3(z.x.sub(z.y.mul(dip)),z.y,0)])
     .mul(kind==='loess'?1.04:kind==='chalk'?1.19:1.41).add(vec3(small.g,small.r,small.b).sub(.5).mul(.36))
     .add(vec3(rill.mul(.49),layer.mul(.64),fine.b.sub(.5).mul(.12)))
+  if(split){
+    detail=detail.add(split.normal.mul(1.58))
+    m.roughnessNode=m.roughnessNode.add(split.core.mul(.12)).min(1)
+  }
   const tangent=detail.sub(n.mul(detail.dot(n)))
   m.normalNode=cameraViewMatrix.transformDirection(n.add(tangent.mul(wet.mul(-.53).add(1))).normalize())
   return m
@@ -101,66 +119,10 @@ function gravelMaterial(weather,level,aggregate,contacts){
     mat.aoNode=shade.mul(.65).add(.35)
     mat.addEventListener('dispose',()=>stamp.dispose())
   }
-  mat.roughnessNode=mix(float(.91),float(.47),wet)
+  mat.roughnessNode=mix(float(.91),float(.61),wet)
   const bump=vec3(slopes.x,0,slopes.y).mul(scatter.mul(.86)).add(vec3(fine.r.sub(.5),0,fine.g.sub(.5)).mul(.27))
   mat.normalNode=cameraViewMatrix.transformDirection(normalWorldGeometry.add(bump).normalize())
   return mat
-}
-
-// Dense grass blades are restricted to the overhanging edge. The roots
-// start at these very same rim samples and split as they descend.
-function fringe({crest,seed,kind,lod}){
-  const xyz=[],rgb=[],index=[]
-  const vertex=(x,y,z,c,t)=>{
-    rgb.push(c[0]*t,c[1]*t,c[2]*t)
-    return xyz.push(x,y,z)/3-1
-  }
-  const n=crest.length/3,span=crest.at(-3)-crest[0]
-  const scale={near:1,mid:.54,far:.23}[lod],count=Math.floor(span*22)
-  for(let k=0;k<count;k++){
-    const r=stream(seed,'tuft-'+k,'growth')
-    if(r()>scale)continue
-    const u=(k+.5*r())/count*(n-1),i=Math.floor(u)*3,t=u%1
-    const at=j=>crest[i+j]*(1-t)+crest[i+j+3]*t
-    const x=at(0),y=at(1),z=at(2)
-    const patch=.54+.22*Math.cos(2.7*x)+.27*Math.sin(1.31*x)+.1*Math.sin(8.81*x)
-    const height=(.05+.28*patch)*(.61+r()*.83)
-    const grass=r()<.17?[.32,.236,.092]:[.105+.071*r(),.133+.074*r(),.029+.021*r()]
-    for(let b=0;b<10;b++){
-      const a=b*2.39+r()*.79,f=.43+r()*.81,s=Math.cos(a),c=Math.sin(a)
-      const reach=height*f,h=.008+r()*.01
-      const ax=x+(r()-.5)*.084,az=z-.21*r()**2
-      const q=vertex(ax-h*s,y-.035,az-h*c,grass,.34)
-      vertex(ax+h*s,y-.035,az+h*c,grass,.57)
-      vertex(ax+c*reach*.73+.055,y+reach*(.32+.57*r()),az-s*reach*.6,grass,.98+r()*.66)
-      index.push(q,q+1,q+2)
-    }
-    if(r()>.36||kind==='slate')continue
-    const cortex=[.125,.071,.032],len=.18+.54*r()**2
-    let x0=x,y0=y-.011,z0=z
-    for(let j=0;j<6;j++){
-      const w=.009*(1-j/6)+.0019
-      const x1=x0+(r()-.5)*.073,z1=z0+(j===0?.07:.014*(r()-.2)),y1=y0-len/6
-      const q=vertex(x0-w,y0,z0,cortex,.69)
-      vertex(x0+w,y0,z0,cortex,.9)
-      vertex(x1-w*.8,y1,z1,cortex,.79)
-      vertex(x1+w*.8,y1,z1,cortex,.98)
-      index.push(q,q+1,q+2,q+2,q+1,q+3)
-      if(j===1||j===3){
-        const twig=vertex(x1+(r()-.5)*.21,y1-r()*.18,z1+.032,cortex,.94)
-        index.push(q+2,q+3,twig)
-      }
-      x0=x1;y0=y1;z0=z1
-    }
-  }
-  const geo=new T.BufferGeometry()
-  geo.setAttribute('position',new T.Float32BufferAttribute(xyz,3))
-  geo.setAttribute('color',new T.Float32BufferAttribute(rgb,3))
-  geo.setIndex(index);geo.computeVertexNormals()
-  const plant=new T.Mesh(geo,new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.93}))
-  plant.name='Living rim'
-  plant.castShadow=plant.receiveShadow=true
-  return plant
 }
 
 function bankWood(wall,weather){
@@ -199,27 +161,6 @@ function bankWood(wall,weather){
   return group
 }
 
-// A flat surface only needs two triangles. Keep depth and flow direction in
-// a small filterable RGBA8 field derived from the exact bed under the stones.
-function river({flow,u,v,origin,step},camera,level,coast,lift,toe){
-  const packed=new Uint8Array(u*v*4)
-  for(let i=0;i<flow.length;i++){
-    const a=255*Math.min(1,Math.max(0,.5+flow[i]/(i%2?4:8)))
-    packed[2*i]=Math.floor(a)
-    packed[2*i+1]=Math.round(255*(a-Math.floor(a)))
-  }
-  const map=new T.DataTexture(packed,u,v)
-  map.minFilter=map.magFilter=T.LinearFilter
-  map.needsUpdate=true
-  const uv=positionWorld.xz.sub(vec2(...origin)).div(step).add(.5).div(vec2(u,v))
-  const texel=texture(map,uv)
-  const sample=texel.rb.add(texel.ga.div(255)).sub(.5).mul(vec2(8,4))
-  const plane=new T.PlaneGeometry(130,130).rotateX(-Math.PI/2).translate(0,level,0)
-  const water=streamSurface(plane,camera,level,coast,lift,sample,[toe[0],toe.at(-3)])
-  water.material.addEventListener('dispose',()=>map.dispose())
-  return water
-}
-
 // The rippled reflection resolves only a fraction of the full mesh. Share
 // live vertex buffers with the editor and use a sparse index without extra
 // normal maps, grass blades or individual pebbles in the reflected view.
@@ -240,23 +181,25 @@ function reflectionGrid(item,columns,stride,step){
   return proxy
 }
 
-export function bankStage({wall,ground,rubble,contacts},weather,camera,debug,skin,aggregate,trees){
+export function bankStage({wall,ground,rubble,contacts},weather,camera,debug,skin,aggregate,trees,fractures){
   const group=new T.Group(),level=wall.waterLevel
   const lift=uniform(0),stage=level===null?null:lift.add(level)
-  const rock=mesh(wall,bankMaterial(weather,wall.kind,debug,skin,stage))
+  const rock=mesh(wall,bankMaterial(weather,wall.kind,debug,skin,stage,fractures))
   rock.name='Cut bank'
   rock.userData.rails={rows:wall.rows,columns:wall.bend.length}
-  const floor=mesh(ground,gravelMaterial(weather,stage,aggregate,contacts))
+  const bar={...ground}
+  const roots=bankGrowth(wall,bar)
+  const floor=mesh(bar,gravelMaterial(weather,stage,aggregate,contacts))
   floor.geometry.computeVertexNormals()
   floor.name='Gravel bar'
-  const chips=mesh(rubble,bankMaterial(weather,wall.kind,null,skin,stage,true))
+  const chips=mesh(rubble,bankMaterial(weather,wall.kind,null,skin,stage,null,true))
   const chipMasks=new Uint8Array(4*rubble.positions.length/3)
   if(level!==null)for(let k=0;k<rubble.positions.length;k+=3)
     chipMasks[4*k/3+1]=Math.round(255*Math.max(0,Math.min(1,(level+.14-rubble.positions[k+1])/.27)))
   chips.geometry.setAttribute('bankMask',new T.BufferAttribute(chipMasks,4,true))
   chips.name='Fallen rock'
-  const roots=fringe(wall)
   for(const item of [rock,floor,chips,roots]){
+    if(!item)continue
     item.castShadow=item!==floor
     item.receiveShadow=true
     group.add(item)

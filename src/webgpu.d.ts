@@ -4,6 +4,7 @@ import type {DataTexture} from 'three/webgpu'
 export interface SurfaceMaps { type:StoneSurface;map:DataTexture;normalRoughness:DataTexture;tile:number }
 export function surfaceMaps(data:SurfaceData):SurfaceMaps
 export function weatherTexture(size?:number,seed?:number):Texture
+export function fractureTexture(size?:number,seed?:number):DataTexture
 export function laminaTexture(size?:number,seed?:number):Texture
 export function sandstonePoreTexture(size?:number,seed?:number):Texture
 export interface StoneMaterialOptions {
@@ -16,6 +17,8 @@ export interface StoneMaterialOptions {
   strength?:number
   weather?:Texture
   laminae?:Texture
+  /** Finite cracks. The caller retains ownership of the optional map. */
+  fractures?:Texture|null
   formation?:'wall'|'shelf'|'pillar'|'alcove'
   faceScan?:boolean
   erosion?:(({heightMap:Texture;normalMap:Texture}|{normalHeight:Texture})&

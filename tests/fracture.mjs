@@ -1,9 +1,29 @@
 import assert from 'node:assert/strict'
-import {compile, outcrop, auditMesh, laminaData, visibleIndices} from '../src/index.js'
+import {compile, outcrop, auditMesh, fractureData, laminaData, visibleIndices} from '../src/index.js'
 import {makePlan} from '../demo/world.js'
 import {createNoise,createRockNoise} from '../src/landscaping-field.js'
 import {mossCover} from '../demo/moss.js'
-import {weatherTexture,laminaTexture} from '../src/webgpu.js'
+import {weatherTexture,laminaTexture,fractureTexture} from '../src/webgpu.js'
+
+const cracks=fractureData(256)
+assert.deepEqual(cracks,fractureData(256))
+assert.notDeepEqual(cracks,fractureData(256,91))
+assert.throws(()=>fractureData(32),RangeError)
+const splits=fractureTexture(256)
+assert.deepEqual(splits.image.data,cracks)
+splits.dispose()
+const hit=cracks.filter((b,i)=>i%4===0&&b>20).length/(256*256)
+assert.ok(hit>.005&&hit<.24,'finite splits must leave most of the stone intact')
+// The slope must include the opposite edge of the periodic field.
+function relief(x,y){
+  const k=4*((y&255)*256+(x&255))
+  return .24*cracks[k+1]-cracks[k]
+}
+for(let n=0;n<256;n++){
+  const byte=v=>Math.round(255*Math.max(0,Math.min(1,.5+.00164*v)))
+  assert.equal(cracks[4*n+3],byte(relief(n,-1)-relief(n,1)))
+  assert.equal(cracks[4*n*256+2],byte(relief(-1,n)-relief(1,n)))
+}
 
 const ledger=laminaData(128)
 assert.deepEqual(ledger,laminaData(128))

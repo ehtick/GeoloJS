@@ -29,14 +29,17 @@ export function contactMap(objects,span) {
   }
   const stamp=sheet(),out=sheet(),side=stamp.canvas.width,scale=side/span
   stamp.setTransform(scale,0,0,scale,side/2,side/2)
-  for(const {footprint,collision,supports} of objects??[]) {
+  for(const {footprint,contactFootprints,collision,supports} of objects??[]) {
     if(!supports.some(q=>q.base===null))continue
     const {min,max}=collision
     const x=(min[0]+max[0])*.5,z=(min[2]+max[2])*.5
-    stamp.beginPath()
-    for(const [a,b] of footprint)stamp.lineTo(x+(a-x)*.94,z+(b-z)*.94)
-    stamp.closePath()
-    stamp.fill()
+    for(const outline of contactFootprints??[footprint]){
+      const inset=contactFootprints?1:.94
+      stamp.beginPath()
+      for(const [a,b] of outline)stamp.lineTo(x+(a-x)*inset,z+(b-z)*inset)
+      stamp.closePath()
+      stamp.fill()
+    }
   }
   out.fillStyle='white'
   out.fillRect(0,0,side,side)

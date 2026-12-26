@@ -1,12 +1,13 @@
 import * as T from 'three/webgpu'
 import {stream} from '../src/geology.js'
+import {growthSites} from '../src/growth-sites.js'
 
 // Draw one branched spray into the cutout atlas. Every leaf belongs to a
 // petiole, every petiole to a twig. No downloaded forest imagery is used.
 const sheets=new Map()
-function spray(fern=false) {
+export function spraySheet(fern=false) {
   const cached=sheets.get(fern)
-  if(cached){const map=new T.CanvasTexture(cached);map.anisotropy=4;return map}
+  if(cached)return cached
   const size=512,canvas=document.createElement('canvas')
   canvas.width=canvas.height=size
   const ctx=canvas.getContext('2d'),r=stream(66,'canopy',fern?'fern':'leaf')
@@ -53,7 +54,10 @@ function spray(fern=false) {
   if(fern)twig(256,510,-Math.PI/2,485,0)
   else for(let j=0;j<3;j++)twig(256,508,-1.55+(j-1)*.46,219+r()*25,2)
   sheets.set(fern,canvas)
-  const map=new T.CanvasTexture(canvas)
+  return canvas
+}
+function spray(fern){
+  const map=new T.CanvasTexture(spraySheet(fern))
   map.anisotropy=4
   return map
 }
@@ -72,32 +76,14 @@ function buffers(){
     return m
   }}
 }
-// Project a metric lattice onto the actual growth triangles, retaining
-// the uppermost eligible surface. The lattice key survives a change of LOD.
-export function ledges(result) {
-  const cliff=result.objects?.find(o=>o.id==='cliff')
-  if(!cliff)return []
-  const {indices,positions:p,ranges}=result.cells.find(c=>c.key===cliff.cell)
-  const {start}=ranges.find(r=>r.id===cliff.id)
-  const step=.19,sites=new Map()
-  for(const index of cliff.growth) {
-    const m=start+3*index,a=3*indices[m],b=3*indices[m+1],c=3*indices[m+2]
-    const ax=p[a],az=p[a+2],bx=p[b],bz=p[b+2],cx=p[c],cz=p[c+2]
-    const x0=Math.ceil(Math.min(ax,bx,cx)/step),x1=Math.floor(Math.max(ax,bx,cx)/step)
-    const z0=Math.ceil(Math.min(az,bz,cz)/step),z1=Math.floor(Math.max(az,bz,cz)/step)
-    const det=(bx-ax)*(cz-az)-(bz-az)*(cx-ax)
-    if(Math.abs(det)<1e-10)continue
-    for(let i=x0;i<=x1;i++)for(let j=z0;j<=z1;j++){
-      const x=i*step,z=j*step
-      const u=((x-ax)*(cz-az)-(z-az)*(cx-ax))/det
-      const v=((z-az)*(bx-ax)-(x-ax)*(bz-az))/det
-      if(u<0||v<0||u+v>1)continue
-      const y=p[a+1]+u*(p[b+1]-p[a+1])+v*(p[c+1]-p[a+1])
-      const key=i+','+j
-      if(y>.23&&y>(sites.get(key)?.y??0))sites.set(key,{key,x,y,z})
-    }
-  }
-  return [...sites.values()]
+// The growth list is local to each rock, even when it shares a draw.
+export function ledges(result,id='cliff',options={}) {
+  const part=result.objects?.find(o=>o.id===id)
+  if(!part)return []
+  const cell=result.cells.find(c=>c.key===part.cell)
+  const {start,count}=cell.ranges.find(r=>r.id===id)
+  const shape={positions:cell.positions,indices:cell.indices.subarray(start,start+count)}
+  return growthSites(shape,{spacing:.19,minY:.23,triangles:part.growth,...options})
 }
 
 export function woodland(seed,height,river,trail,result,bank,lod='near') {

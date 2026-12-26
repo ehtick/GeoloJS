@@ -8,7 +8,7 @@ const forms=Object.entries(formations).flatMap(([kind,t])=>Object.keys(t.forms).
 const closed=a=>a.boundaryEdges+a.windingConflicts+a.degenerateTriangles===0&&a.signedVolume>0
 
 test('every form is closed, bounded and lighter at distance',()=>{
-  assert.equal(forms.length,16)
+  assert.equal(forms.length,19)
   for(const [kind,form] of forms) {
     let last=Infinity,box
     for(const lod of tiers) {

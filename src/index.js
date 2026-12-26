@@ -110,8 +110,12 @@ export function compile(input={}) {
       }
       info=fixedSurface(raw,{...spec,id},terrain)
     }
-    // One convex prism per column, tower or blade keeps passages open.
-    const colliders=raw.parts.map(part=>{
+    // Report the peak in world coordinates after placement and rotation.
+    let highest=0
+    for(let k=3;k<p.length;k+=3)if(p[k+1]>p[highest+1])highest=k
+    info.peak=[p[highest],p[highest+1],p[highest+2]]
+    // One convex prism per column, tower, blade or arch band keeps passages open.
+    const colliders=(raw.collisionBands??raw.parts).map(part=>{
       const points=[];let bottom=Infinity,top=-Infinity
       for(let j=part.vertex;j<part.vertex+part.vertices;j++) {
         points.push([p[3*j],p[3*j+2]])
@@ -270,4 +274,6 @@ function localSamples(section,grid) {
   return [origin,step,x0,z0,rows.slice(z0,z1+1).map(row=>row.slice(x0,x1+1))]
 }
 export {soilProfile} from './soil.js'
+export {growthSites} from './growth-sites.js'
+export {fractureData} from './fracture-data.js'
 export {cliffLine} from './cliff-line.js'

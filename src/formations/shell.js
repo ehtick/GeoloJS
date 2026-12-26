@@ -73,6 +73,7 @@ export class Shell {
     const n=positions.length/3
     return {
       positions,indices:n>65535?Uint32Array.from(this.indices):Uint16Array.from(this.indices),
+      ...(this.collisionBands?{collisionBands:this.collisionBands}:{}),
       pigment:Float32Array.from(this.pigment),rockPositions:Float32Array.from(this.source),
       ...(this.fresh.length?{fresh:Uint32Array.from(this.fresh)}:{}),parts:this.parts
     }

@@ -2,12 +2,18 @@ import {MeshStandardNodeMaterial,DataTexture,RepeatWrapping,LinearMipmapLinearFi
 import {vec2,vec3,vec4,texture,positionWorld,normalWorldGeometry,cameraPosition,cameraViewMatrix,attribute,mix,smoothstep,float,dFdx,dFdy} from 'three/tsl'
 import {lithologies} from './geology.js'
 import {spallBeds} from './gohrisch.js'
+import {fractureData} from './fracture-data.js'
+import {fractureRelief} from './fracture-relief.js'
 import {weatherData} from './weather.js'
 import {laminaData} from './laminae.js'
 import {sandstonePores} from './sandstone-pores.js'
 
 export function weatherTexture(size=512,seed=357) {
   return periodic(weatherData(size,seed),size)
+}
+
+export function fractureTexture(size=768,seed=157) {
+  return periodic(fractureData(size,seed),size)
 }
 
 export function laminaTexture(size=768,seed=421) {
@@ -77,7 +83,7 @@ function rockDetail(uv,material) {
 
 // Same graph for WebGPU and Three's WebGL 2 fallback. Maps are caller-owned.
 export function stoneMaterial(rock,{
-  surface,map,normalMap,roughnessMap,normalRoughness,tile=surface?.tile??lithologies[rock].tile,strength=.87,weather,erosion,laminae,formation='wall',faceScan=false,
+  surface,map,normalMap,roughnessMap,normalRoughness,tile=surface?.tile??lithologies[rock].tile,strength=.87,weather,erosion,laminae,fractures,formation='wall',faceScan=false,
   waterline=null,waterDistance=null,waterStage=0,moss=0,debug,occlusion=false,sourceCoordinates=false,joints=false
 }={}) {
   const finiteFloat=value=>Number.isFinite(value)&&Number.isFinite(Math.fround(value))
@@ -502,13 +508,27 @@ export function stoneMaterial(rock,{
     const oxidized=smoothstep(.42,.68,variation.add(y.mul(12.4).sin().mul(.09)))
     color=mix(color.mul(vec3(.77,.91,1.14)),color.mul(vec3(1.03,1.01,.92)),oxidized)
   }
+  if(fractures) {
+    // Let minor branches survive where the major joints admit water.
+    // The local bed height stays continuous through a broken-off piece.
+    const film=variation.sub(.5)
+    const warp=p.yzx.mul(1.69).add(p.zxy.mul(.79)).sin().mul(vec3(.073,.021,.062))
+    const sample=vec3(p.x,y,p.z).add(warp)
+    const amount=film.mul(1.9).add(.81).add(seep.mul(.56)).clamp(.24,1)
+      .mul(matte.mul(-.87).add(1)).mul(age.mul(.4).add(.6))
+    const split=fractureRelief(fractures,sample,w,amount,elbe?.045:rock==='sandstone'?.085:0)
+    color=color.mul(split.tint)
+    rough=rough.add(split.core.mul(.135))
+    bump=bump.add(split.normal.mul(1.51))
+    fissure=fissure.max(split.core)
+  }
   mat.colorNode=color.mul(elbe?visibility.mul(.364).add(.758):visibility.mul(.202).add(.84))
   if(occlusion)mat.aoNode=visibility.mul(.64).add(.36)
   mat.roughnessNode=rough.clamp(.18,1)
   const diagnostic={moisture:wet,lichen:crust,moss:matte,roughness:rough,accessibility:visibility,grain:variation,joints:fissure.add(seep.mul(.4))}
   if(diagnostic[debug]) mat.outputNode=vec4(vec3(diagnostic[debug]),1)
   mat.roughness=lithologies[rock].roughness
-  if(normalSamples||erosion||weather) {
+  if(normalSamples||erosion||weather||fractures) {
     let detail=poresNormal.mul(exposed.mul(1.13)).add(bump)
     if(normalSamples){
       const [x,y,z]=normalSamples.map(t=>t.xy.mul(2).sub(1).mul(strength))

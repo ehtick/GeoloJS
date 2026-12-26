@@ -15,6 +15,7 @@ retry.onclick=()=>location.reload()
 function previewName({view,kind,variant,rock,form,bank,preset},finish){
   if(view==='bank')return 'bank-'+bank
   if(view==='soil')return 'soil-'+preset
+  if(view==='cabinet'&&kind==='arch')return 'arch-'+variant
   if(view==='cabinet')return kind==='tufa'?(variant==='lump'?'tufa':'tufa-'+variant):variant
   if(finish)return
   if(view==='outcrop'&&form==='wall')return {sandstone:'creek',gohrisch:'gohrisch',granite:'granite'}[rock]

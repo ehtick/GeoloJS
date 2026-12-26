@@ -1,7 +1,7 @@
 # Sources and rights
 ## Demo previews
 
-The opening images in `docs/media` and the contact sheet in `demo/gallery.webp` are renders of GeoloJS examples. The bank shapes, river beds, soil profiles and vegetation use generated geometry. No footage, model or texture from another engine's cliff demo is bundled. They illustrate the formation and may differ from the selected variation. The 120 × 30 pixel `demo/swatches.png` is a strip of the four palette samples rendered from the synthetic sandstone, limestone and granite maps and the CC0 Rock Face diffuse map listed below. These previews are only used by the demo. They do not replace the original textures on the meshes.
+The opening images in `docs/media` and the contact sheet in `demo/gallery.webp` are renders of GeoloJS examples. The arches, bank shapes, river beds, soil profiles and vegetation use generated geometry. Leaf, fracture and ripple maps are generated in code. No footage, model or texture from another engine's cliff demo is bundled. They illustrate the formation and may differ from the selected variation. The 120 × 30 pixel `demo/swatches.png` is a strip of the four palette samples rendered from the synthetic sandstone, limestone and granite maps and the CC0 Rock Face diffuse map listed below. These previews are only used by the demo. They do not replace the original textures on the meshes.
 
 GeoloJS is distributed under the [MIT license](LICENSE). The following sources are kept separate so consumers can use the geometry without any optional material assets.
 
@@ -40,6 +40,7 @@ The project-supplied FELDEN field-edge fixture contains local metric samples, si
 
 The following works informed design choices. No source code, models, images or footage from the presentations or papers are bundled.
 
+- The [Kuhstall rock gate](https://www.saechsische-schweiz.de/ausflugsziele/kuhstall), the [Arches National Park geodiversity atlas](https://home.nps.gov/articles/nps-geodiversity-atlas-arches-national-park-utah.htm) and [Durdle Door](https://www.rgs.org/schools/resources-for-schools/jurassic-coast-of-dorset-and-east-devon/lulworth-cove-and-durdle-door) informed the contrasting opening profiles, bedding and exposed feet of the three natural arches. All three are original procedural studies.
 - The [Gohrisch soil trail](https://www.umweltbundesamt.de/themen/boden-flaeche/un-jahr-des-bodens/bodenlehrpfad-saechsische-schweiz), [Hessigheim rock gardens](https://lgrbwissen.lgrb-bw.de/geotourismus/landschaftsteile-felsen/gaeulandschaften/hessigheimer-felsengaerten) and [Luisenburg boulder field](https://www.lfu.bayern.de/geologie/bayerns_schoenste_geotope/27/index.htm) informed the placement of plants and the different fracture patterns in Central European rock. These scenes are fictional.
 - [Fjord Stone](https://github.com/wrong-nebula/loverocks) and [three-nanite](https://github.com/apekshik/three-nanite) were reviewed for examples of surface masks, protected fracture features and budgeted detail. Neither is a dependency.
 - [Modeling Rocky Scenery using Implicit Blocks](https://perso.liris.cnrs.fr/apeytavi/website/publication/hal-04360946/) informed the use of joint planes and bed-dependent implicit volumes. GeoloJS evaluates its own metric field and extracts connected bedrock.

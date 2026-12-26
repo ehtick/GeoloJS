@@ -1,5 +1,62 @@
 import * as T from 'three/webgpu'
-import {attribute,reflector,positionWorld,cameraPosition,vec2,vec3,float,mix,smoothstep,uniform,dFdx,dFdy} from 'three/tsl'
+import {attribute,reflector,positionWorld,cameraPosition,vec2,vec3,float,mix,smoothstep,uniform,texture} from 'three/tsl'
+import {stream} from '../src/geology.js'
+
+// Two directional spectra in one mip chain. Integer windings keep the
+// slopes periodic. Separate phase on each band avoids a sliding sine grid.
+// The CPU builds this small tile only on the first wet study.
+let waves
+function ripples(){
+  const n=128
+  if(!waves){
+    const sum=new Float32Array(4*n*n),rand=stream(729,'water','slopes')
+    for(let band=0;band<2;band++)for(let k=0;k<32;k++){
+      const angle=(band?.48:1.28)+(rand()-.5)*(band?2.16:1.5)
+      const length=3.1+18.6*rand()**1.64
+      const u=Math.round(Math.cos(angle)*length),v=Math.round(Math.sin(angle)*length)
+      const seed=2*Math.PI*rand(),gain=(.47+.53*rand())/Math.hypot(u,v)
+      const s=[],c=[]
+      for(let x=0;x<n;x++){
+        const a=seed+x*u*2*Math.PI/n
+        s.push(Math.sin(a)*gain);c.push(Math.cos(a)*gain)
+      }
+      for(let y=0;y<n;y++){
+        const a=y*v*2*Math.PI/n,ca=Math.cos(a),sa=Math.sin(a)
+        for(let x=0,j=4*n*y+band*2;x<n;x++,j+=4){
+          const w=s[x]*ca+c[x]*sa
+          sum[j]+=u*w;sum[j+1]+=v*w
+        }
+      }
+    }
+    waves=Uint8Array.from(sum,t=>Math.max(0,Math.min(255,Math.round(127.5+t*16))))
+  }
+  const map=new T.DataTexture(waves,n,n)
+  map.wrapS=map.wrapT=T.RepeatWrapping
+  map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter
+  map.generateMipmaps=true;map.needsUpdate=true
+  return map
+}
+
+// A flat surface only needs two triangles. Keep depth and flow direction in
+// a small filterable RGBA8 field derived from the exact bed under the stones.
+export function river({flow,u,v,origin,step},camera,level,coast,lift,toe){
+  const packed=new Uint8Array(u*v*4)
+  for(let i=0;i<flow.length;i++){
+    const a=255*Math.min(1,Math.max(0,.5+flow[i]/(i%2?4:8)))
+    packed[2*i]=Math.floor(a)
+    packed[2*i+1]=Math.round(255*(a-Math.floor(a)))
+  }
+  const map=new T.DataTexture(packed,u,v)
+  map.minFilter=map.magFilter=T.LinearFilter
+  map.needsUpdate=true
+  const uv=positionWorld.xz.sub(vec2(...origin)).div(step).add(.5).div(vec2(u,v))
+  const texel=texture(map,uv)
+  const sample=texel.rb.add(texel.ga.div(255)).sub(.5).mul(vec2(8,4))
+  const plane=new T.PlaneGeometry(130,130).rotateX(-Math.PI/2).translate(0,level,0)
+  const water=streamSurface(plane,camera,level,coast,lift,sample,toe&&[toe[0],toe.at(-3)])
+  water.material.addEventListener('dispose',()=>map.dispose())
+  return water
+}
 
 // Layer 0 is common to both views. The main view sees the detailed bank
 // on layer 1. Its reflected camera sees a low-frequency proxy on layer 2.
@@ -11,16 +68,15 @@ export function streamSurface(geometry,camera,level=-.095,coast=false,lift=null,
   const p=at.xz
   const flow=sample??attribute('flow','vec2')
   const depth=(lift?flow.y.add(lift):flow.y).clamp(0,1)
-  const x=p.x,z=p.y.sub(flow.x.mul(.73))
-  const width=dFdx(p).length().max(dFdy(p).length())
-  const stripe=(a,b,speed,gain,shift)=>{
-    const attenuation=smoothstep(.84,3.54,width.mul(Math.hypot(a,b))).oneMinus()
-    return x.mul(a).add(z.mul(b)).sub(phase.mul(speed)).add(shift).sin().mul(attenuation).mul(gain)
-  }
-  // Centimetre ripples use filtered surface normals. The calmer center
-  // reflects larger patches than the narrow riffles near submerged banks.
-  const wake=x.mul(5.33).add(z.mul(2.42)).sub(phase.mul(1.71)).sin()
-  const pulse=x.mul(16).sub(z.mul(6.51)).sub(phase.mul(4.01)).cos()
+  const map=ripples()
+  const x=p.x,z=p.y.sub(flow.x.mul(sample?.22:.49))
+  const local=vec2(x,z)
+  const drift=texture(map,local.mul(vec2(.019,.032)).sub(phase.mul(vec2(.005,.0013)))).rg.sub(.5)
+  const current=local.add(drift.mul(.21))
+  const swell=texture(map,current.mul(vec2(.135,.217)).sub(phase.mul(vec2(.043,.026)))).rg.sub(.5)
+  const chop=texture(map,current.mul(vec2(.42,.55)).sub(phase.mul(vec2(.132,-.037)))).ba.sub(.5)
+  const cap=texture(map,local.yx.mul(vec2(.91,1.31)).add(drift.mul(.36))
+    .sub(phase.mul(vec2(.082,.27)))).gr.sub(.5)
   const shallow=smoothstep(.032,.19,depth).oneMinus()
   let bank=null
   if(ends){
@@ -28,14 +84,10 @@ export function streamSurface(geometry,camera,level=-.095,coast=false,lift=null,
     const contact=smoothstep(-.7,.32,along).mul(smoothstep(-1.54,-.54,dist))
     bank=mix(float(1),smoothstep(-.21,.46,dist),contact)
   }
-  const drift=x.mul(.81).add(z.mul(.49)).add(pulse.mul(.035)).sin()
-  const ruffle=shallow.mul(.43).add(wake.mul(.21)).add(.78)
-    .mul(sample?drift.mul(.29).add(.69):1)
-  const cross=stripe(8,33,2.1,1,wake.mul(1.9)).add(stripe(-6,71,-2.5,.51,pulse))
-    .add(stripe(22,123,7.8,.26,pulse.mul(1.34).add(wake)))
-  const along=stripe(22,-12,5.3,.84,wake).add(stripe(63,19,10.4,.51,pulse))
-    .add(stripe(121,-43,18.1,.28,wake.mul(2.71)))
-  const nx=along.mul(.059).mul(ruffle),nz=cross.mul(.091).mul(ruffle)
+  const wind=drift.y.mul(1.48).add(.78).clamp(.24,1.25).add(shallow.mul(.3))
+  const slope=swell.mul(.183).add(chop.mul(.194)).add(cap.mul(.109)).mul(wind)
+    .add(drift.mul(.059)).mul(coast?1.27:sample?.84:1.07)
+  const nx=slope.x,nz=slope.y
   const normal=vec3(nx,1,nz).normalize()
   const eye=cameraPosition.sub(at).normalize()
   const cosine=eye.dot(normal).clamp(0,1)
@@ -43,9 +95,9 @@ export function streamSurface(geometry,camera,level=-.095,coast=false,lift=null,
   const path=depth.div(cosine.mul(.31).add(.68))
   const absorb=path.mul(-1.51).exp().oneMinus()
   const sun=vec3(.681,.58,.449)
-  const glitter=eye.add(sun).normalize().dot(normal).clamp(0,1).pow(440).mul(1.92)
-  const offset=vec2(nx.mul(.115),nz.mul(.139))
-  reflection.uvNode=reflection.uvNode.add(bank?offset.mul(smoothstep(.04,.64,depth)).mul(bank):offset)
+  const glitter=eye.add(sun).normalize().dot(normal).clamp(0,1).pow(574).mul(1.48)
+  const offset=vec2(nx.mul(.106),nz.mul(.144)).mul(smoothstep(.002,.17,depth).mul(.81).add(.19))
+  reflection.uvNode=reflection.uvNode.add(bank?offset.mul(bank):offset)
   reflection.target.rotation.x=-Math.PI/2
   reflection.target.position.y=level
   const tint=coast?mix(vec3(.135,.199,.176),vec3(.036,.105,.126),smoothstep(.025,.52,depth)):
@@ -57,7 +109,7 @@ export function streamSurface(geometry,camera,level=-.095,coast=false,lift=null,
   const reflected=bank?mix(tint.mul(vec3(.79,.65,.56)),reflection.rgb.mul(1.28),bank):reflection.rgb.mul(1.34)
   mat.colorNode=mix(tint,reflected,bounce.div(opacity)).add(vec3(1,.907,.74).mul(glitter))
   mat.opacityNode=opacity
-  mat.addEventListener('dispose',()=>reflection.dispose())
+  mat.addEventListener('dispose',()=>{reflection.dispose();map.dispose()})
   const water=new T.Mesh(geometry,mat)
   water.name='Creek'
   water.add(reflection.target)
@@ -80,7 +132,7 @@ export function reflectedBank(cell,game=false) {
   const xyz=[],color=[],tri=[],m=new Map(),vertex=new Int32Array(p.length/3).fill(-1)
   for(const part of cell.ranges) {
     if(part.id.startsWith('path/')||part.id.startsWith('shore/')||part.id.startsWith('flakes/'))continue
-    const cliff=part.id==='cliff'
+    const cliff=part.id==='cliff'||part.id==='seaArch'
     if(game&&part.vertices<40)continue
     const step=game?(cliff?.31:.127):cliff?.168:part.vertices>128?.066:.044
     m.clear()
@@ -101,7 +153,7 @@ export function reflectedBank(cell,game=false) {
           const light=(.46+.87*Math.max(0,sun))*(.33+.67*(ao?.[v]??1))
           // Project the same subdued crust into the water. Bright green
           // on every upward facet reads as foliage in the low banks.
-          const moss=exposure?.[v]>122&&n[t+1]>.51
+          const moss=cell.material!=='limestone'&&exposure?.[v]>122&&n[t+1]>.51
           if(elbe)color.push(rgb[t]*light*(moss?.63:.741),rgb[t+1]*light*.736,rgb[t+2]*light*(moss?.549:.781))
           else color.push(rgb[t]*light*(moss?.36:.85),rgb[t+1]*light*(moss?.84:.88),rgb[t+2]*light*(moss?.29:.84))
         }

@@ -93,7 +93,16 @@ export function hull(points) {
 
 // Evaluate the polygon and its outer apron directly in metres. Callers
 // choose raster dimensions and can union overlapping masks with max().
-export function sampleMask({footprint,depth,apron},x,z) {
+export function sampleMask({footprint,contactFootprints,depth,apron},x,z) {
+  if(contactFootprints){
+    let depression=0,gravel=0
+    for(const outline of contactFootprints){
+      const mask=sampleMask({footprint:outline,depth,apron},x,z)
+      depression=Math.max(depression,mask.depression)
+      gravel=Math.max(gravel,mask.gravel)
+    }
+    return {depression,gravel}
+  }
   let distance=Infinity,inside=true
   for(let i=0;i<footprint.length;i++) {
     const [a,b]=footprint[i],[c,d]=footprint[(i+1)%footprint.length]
@@ -408,6 +417,10 @@ export function fixedSurface(geometry,spec,grid) {
   const {positions:p,indices}=geometry
   const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity]
   const points=[],supports=[],sectors=new Set(),offset=new Float32Array(p.length/3)
+  // The spanning plan is still useful for broad-phase queries. Only the
+  // two roots of an arch should stamp the ground beneath it. Split by
+  // pre-placement coordinates so yaw cannot merge the two contacts.
+  const feet=geometry.collisionBands?[[],[]]:null
   for(let j=0;j<p.length;j+=3) {
     for(let k=0;k<3;k++){
       min[k]=Math.min(min[k],p[j+k])
@@ -420,8 +433,7 @@ export function fixedSurface(geometry,spec,grid) {
     const a=indices[k],b=indices[k%3===2?k-2:k+1]
     if(!(offset[a]<=0&&offset[b]>0))continue
     const key=Math.floor(p[3*a]*2)+','+Math.floor(p[3*a+2]*2)
-    if(sectors.has(key))continue
-    sectors.add(key)
+    if(!feet&&sectors.has(key))continue
     const sample=(axis,t)=>p[3*a+axis]*(1-t)+p[3*b+axis]*t
     let l=0,h=1
     for(let n=0;n<20;n++){
@@ -429,10 +441,15 @@ export function fixedSurface(geometry,spec,grid) {
       if(sample(1,t)>heightAt(grid,sample(0,t),sample(2,t)))h=t
       else l=t
     }
-    supports.push({base:null,x:sample(0,h),y:sample(1,h),z:sample(2,h)})
+    const x=sample(0,h),z=sample(2,h)
+    if(feet)feet[geometry.rockPositions[3*a]<0?0:1].push([x,z])
+    if(sectors.has(key))continue
+    sectors.add(key)
+    supports.push({base:null,x,y:sample(1,h),z})
   }
   const footprint=hull(points)
-  return {...(isPatch(grid)?{coverage:patchCoverage(grid,footprint)}:{}),id:spec.id,footprint,supports,collision:{min,max},bottom:min[1],top:max[1],
+  const contact=feet?{contactFootprints:feet.map(hull).filter(poly=>poly.length>=3)}:{}
+  return {...contact,...(isPatch(grid)?{coverage:patchCoverage(grid,footprint)}:{}),id:spec.id,footprint,supports,collision:{min,max},bottom:min[1],top:max[1],
     growth:growthFaces(p,indices,grid),
-    ...(spec.mask?{mask:{footprint,depth:spec.embed??.1,apron:spec.apron??.35}}:{})}
+    ...(spec.mask?{mask:{footprint,...contact,depth:spec.embed??.1,apron:spec.apron??.35}}:{})}
 }

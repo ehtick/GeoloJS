@@ -1,6 +1,6 @@
-import { soilProfile, compile, Corridor, outcrop, visibleIndices, elbeBed, sandstonePores, formation, formations, processOf, waterDistance, heightAt, slateFace, cliffLine, type CliffLineCache, type CliffLineOptions, type Input, type Patch } from 'geolojs'
+import { fractureData, growthSites, soilProfile, compile, Corridor, outcrop, visibleIndices, elbeBed, sandstonePores, formation, formations, processOf, waterDistance, heightAt, slateFace, cliffLine, type CliffLineCache, type CliffLineOptions, type Input, type Patch } from 'geolojs'
 import { soilMaterial, mesh,gravelTexture,gravelCoverage,gravelMaps } from 'geolojs/three'
-import { stoneMaterial, weatherTexture, laminaTexture, sandstonePoreTexture } from 'geolojs/webgpu'
+import { fractureTexture, stoneMaterial, weatherTexture, laminaTexture, sandstonePoreTexture } from 'geolojs/webgpu'
 import { GeologyWorker } from 'geolojs/client'
 import { surfaceTypes,surfaceData } from 'geolojs'
 import { surfaceMaps } from 'geolojs/webgpu'
@@ -55,6 +55,13 @@ const bank=cliffLine(bankOptions,bankCache)
 const bankWorker=new GeologyWorker(undefined,{reuse:true})
 bankWorker.cliffLine(bankOptions,3).then(line=>line?.changed)
 bankWorker.cancel()
+const partings=fractureTexture(512)
+stoneMaterial('limestone',{fractures:partings})
+const tileBytes:Uint8Array=fractureData(128)
+partings.dispose()
+const gate=formation({kind:'arch',form:'gate',erosion:.62})
+for(const {normal,key} of growthSites(gate,{minUp:.5}))key.repeat(normal.length)
+for(const {soil,wet,fracture,cover} of growthSites(bank,{spacing:.18,waterLevel:.04}))Math.max(soil,wet,fracture,cover)
 const bankMasks:Uint8Array=bank.masks
 const bankBounds:[number,number,number]=bank.bounds.max
 bank.sections.map(s=>s.first+s.steps)

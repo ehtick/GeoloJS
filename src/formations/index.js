@@ -3,6 +3,7 @@ import {Shell,TIERS} from './shell.js'
 import {basalt,drum,columnWidth} from './basalt.js'
 import {concretion} from './concretion.js'
 import {hoodoo} from './hoodoo.js'
+import {arch} from './arch.js'
 import {tufa} from './tufa.js'
 import {tsingy,crest} from './tsingy.js'
 export {columnWidth}
@@ -13,6 +14,9 @@ export const processOf=(kind,form)=>form==='trovant'?'growth':formations[kind].p
 
 // `process` names the control that ages a formation from 0 to 1.
 export const formations={
+  arch:{rock:'gohrisch',process:'erosion',value:.55,build:arch,
+    materials:{gate:'gohrisch',bridge:'sandstone',seaArch:'limestone'},
+    forms:{gate:[11.8,6.3,4.7],bridge:[13.6,7.15,3.54],seaArch:[12.75,7.36,4.78]}},
   basalt:{rock:'basalt',process:'cooling',value:.35,build:basalt,
     forms:{organ:[9,5.4,3],rosette:[7.4,6.6,2.4],causeway:[8.4,2.5,6.6]}},
   concretion:{rock:'concretion',process:'shrinkage',value:.5,build:concretion,
@@ -40,17 +44,25 @@ export function formation({kind='basalt',form,seed=42,id='formation',lod='near',
   if(!(root>0)||!Number.isFinite(root)||!Number.isFinite(Math.fround(root))||!(Math.abs(bend)<=1))throw new RangeError('root must be positive and fit within the finite Float32 range; bend must be from -1 to 1')
   if(count!==undefined&&!(Number.isSafeInteger(count)&&count>0&&count<=40))throw new RangeError('Invalid tower count')
   const shape=type.build({seed,id,level,form,size,root,bend,count,[control]:process}).build()
-  return describe(shape,{kind,form,rock:type.rock,seed,lod,size,[control]:process})
+  return describe(shape,{kind,form,rock:type.materials?.[form]??type.rock,seed,lod,size,[control]:process})
 }
 
 function describe(shape,info) {
   const {positions:p,indices}=shape
   const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity]
-  for(let k=0;k<p.length;k++){min[k%3]=Math.min(min[k%3],p[k]);max[k%3]=Math.max(max[k%3],p[k])}
+  let summit=0
+  for(let j=0;j<p.length;j+=3){
+    if(p[j+1]>max[1])summit=j
+    for(let k=0;k<3;k++){
+      min[k]=Math.min(min[k],p[j+k])
+      max[k]=Math.max(max[k],p[j+k])
+    }
+  }
+  const peak=[p[summit],p[summit+1],p[summit+2]]
   if(!min.concat(max).every(Number.isFinite)||p.some(v=>!Number.isFinite(v)))throw RangeError('size and root must produce finite Float32 positions for '+info.kind+' '+info.form)
   const audit=auditMesh(p,indices)
   if(audit.boundaryEdges||audit.windingConflicts||audit.signedVolume<=0)throw Error('Formation topology audit failed for '+info.kind+' '+info.form+' seed '+info.seed)
-  return {...shape,...info,bounds:{min,max},audit,triangles:indices.length/3}
+  return {...shape,...info,peak,bounds:{min,max},audit,triangles:indices.length/3}
 }
 
 export function drumPiece({id='stone',seed=42,size=[1,.5,.5],lod='near'}) {

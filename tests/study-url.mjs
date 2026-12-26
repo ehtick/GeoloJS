@@ -13,6 +13,7 @@ test('Existing scene links still choose the suggested rock and formation',()=>{
   assert.equal(read('form=alcove').rock,'gohrisch')
   assert.equal(read('surface=gneiss').rock,'granite')
   assert.equal(read('surface=gneiss&rock=sandstone').rock,'sandstone')
+  assert.equal(read('kind=arch').variant,'gate')
   assert.equal(read('kind=concretion').variant,'split')
   assert.equal(read('kind=hoodoo&variant=lump').variant,'spires')
   assert.equal(read('kind=constructor&seed=Infinity').seed,42)
@@ -21,6 +22,7 @@ test('Existing scene links still choose the suggested rock and formation',()=>{
 test('Sharing restores choices under a project path and preserves unrelated flags',()=>{
   for(const query of [
     'kind=basalt&variant=causeway&process=0&seed=0',
+    'kind=arch&variant=seaArch&process=.89&seed=1&lod=mid',
     'bank=chalk&erosion=10&water=90&edits=1.-135.42_5.50.-180&trees=on',
     'preset=riverTerrace&profile=full&lod=mid',
     'view=soil&bank=slate&trees=off&edits=2.0.10',

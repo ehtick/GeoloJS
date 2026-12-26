@@ -29,7 +29,7 @@ for(const [surface,{label,rock}] of Object.entries(surfaceTypes)){
   entry('finish-'+surface,'Surfaces',label,{view:'stones',rock,surface})
 }
 
-const opening=['organ','loess','slab','elbe','riverTerrace','spires','chalk','creek','split','slate','corridor','sandstone','stones','field']
+const opening=['organ','loess','slab','gate','elbe','riverTerrace','spires','chalk','creek','bridge','split','slate','corridor','sandstone','seaArch','stones','field']
 export const highlightCount=opening.length
 export const examples=[
   ...opening.map(id=>catalogue.find(c=>c.key===id)),

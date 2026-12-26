@@ -21,8 +21,12 @@ try {
     if(specifier==='three'||specifier.startsWith('three/'))throw Error('Renderer dependency in core')
     return next(specifier,context)
   }})
-  const {compile}=await import(pathToFileURL(join(base,metadata.main)))
+  const {compile,growthSites,fractureData}=await import(pathToFileURL(join(base,metadata.main)))
   assert.equal(compile({pieces:[{id:'sample'}]}).metrics.triangles,320)
+  const arch=compile({lod:'far',formations:[{kind:'arch',form:'gate',id:'portal'}]})
+  assert.equal(arch.objects[0].colliders.length,16)
+  assert.ok(growthSites(arch.cells[0],{spacing:.4}).length>0)
+  assert.equal(fractureData(128).length,128*128*4)
   hooks.deregister()
   console.log('PASS',pkg.filename,pkg.size,'packed bytes,',pkg.files.length,'files, standalone CPU import')
 } finally {

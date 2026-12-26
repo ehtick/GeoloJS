@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import {formation,formations,processOf} from '../src/formations/index.js'
 
 // Closed meshes and triangle budgets over several seeds and process values.
@@ -6,12 +7,20 @@ const kinds=process.argv.slice(2),rows=[]
 let failed=0
 for(const [kind,type] of Object.entries(formations))for(const form of Object.keys(type.forms)) {
   if(kinds.length&&!kinds.includes(kind))continue
+  const reference=new Map()
   for(const lod of ['near','mid','far']) {
     let ms=0,degenerate=0,most=0,example=0,error=''
     for(const seed of [42,7,73,937,5])for(const value of [0,.5,1]) {
       const start=performance.now()
       try {
         const f=formation({kind,form,lod,seed,[processOf(kind,form)]:value})
+        if(kind==='arch'){
+          const key=seed+'/'+value
+          const extrema=[f.bounds.min,f.bounds.max,f.peak]
+          if(lod==='near')reference.set(key,extrema)
+          else assert.deepEqual(extrema,reference.get(key),'Arch bounds or summit moved')
+          assert.equal(f.collisionBands.length,16)
+        }
         degenerate+=f.audit.degenerateTriangles
         most=Math.max(most,f.triangles)
         if(seed===42&&value===.5)example=f.triangles

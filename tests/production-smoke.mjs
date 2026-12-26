@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { Worker } from 'node:worker_threads';
 import { planLandscaping } from '../src/landscaping-planner.js';
-import { cliffLine, heightAt, soilProfile, compile, surfaceData, laminaData, sandstonePores } from '../src/index.js';
+import { fractureData, cliffLine, heightAt, soilProfile, compile, surfaceData, laminaData, sandstonePores } from '../src/index.js';
 import { weatherData } from '../src/weather.js';
 
 const prefix='/GeoloJS/';
@@ -86,6 +86,7 @@ try {
     workerData:{entry:new URL('assets/'+moduleName,root).href}
   });
   const sample={revision:12,pieces:[{id:'bench',kind:'slab',segments:8,source:[1,.8,1]}],
+    formations:[{id:'door',kind:'arch',form:'gate',x:10,yaw:.61}],
     cliff:{cut:true,form:'shelf'},lod:'far',joints:true,occlusion:{directions:6,groundY:0}};
   const built=await new Promise((resolve,reject)=>{
     const timer=setTimeout(()=>reject(new Error('GeoloJS production worker timed out')),15000);
@@ -94,6 +95,7 @@ try {
     worker.postMessage(sample);
   });
   assert.deepEqual(built,compile(sample));
+  assert.equal(built.objects.find(o=>o.id==='door').colliders.length,16);
   assert.ok(built.cells[0].rockPositions instanceof Float32Array);
   assert.ok(built.cells[0].visibility instanceof Float32Array);
   assert.ok(built.cells[0].exposure instanceof Uint8Array);
@@ -116,7 +118,7 @@ try {
   worker=new Worker(new URL('./helpers/web-worker.mjs',import.meta.url),{
     workerData:{entry:new URL('assets/'+fieldFile,root).href}
   });
-  for (const [kind,generate] of Object.entries({weather:weatherData,beds:laminaData,pores:sandstonePores})) {
+  for (const [kind,generate] of Object.entries({weather:weatherData,fractures:fractureData,beds:laminaData,pores:sandstonePores})) {
     const bytes=await new Promise((resolve,reject)=>{
       const timer=setTimeout(()=>reject(new Error('Field worker timed out')),15000);
       worker.once('message',data=>{clearTimeout(timer);data.error?reject(new Error(data.error)):resolve(data.result)});

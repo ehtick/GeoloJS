@@ -12,11 +12,29 @@ export interface SurfaceData {
   heightRange:[number,number]
 }
 export function surfaceData(type:StoneSurface,options?:{size?:number;seed?:number}):SurfaceData
+/** Linear RGBA8, 4 m per tile. RG: cavity and rim. BA: signed slopes. */
+export function fractureData(size?:number,seed?:number):Uint8Array
 export type XZ = [number, number]
 export type XYZ = [number, number, number]
 export interface Grid {origin: XZ; step: XZ; rows: number[][]}
 export interface Patch {positions:ArrayLike<number>; indices:ArrayLike<number>}
 export type Terrain=Grid|Patch
+export interface GrowthOptions {
+  seed?:number
+  /** Horizontal sample spacing in metres, default 0.22. */
+  spacing?:number
+  /** Minimum Y component of the unit face normal, default 0.52. */
+  minUp?:number
+  minY?:number; maxY?:number; waterLevel?:number|null
+  /** Triangle numbers relative to the supplied index buffer. */
+  triangles?:readonly number[]|Uint16Array|Uint32Array
+}
+export interface GrowthSite {
+  /** Stable horizontal cell ID at a fixed spacing. Heights follow the mesh. */
+  key:string; x:number; y:number; z:number; normal:XYZ
+  soil:number; wet:number; fracture:number; cover:number
+}
+export function growthSites(shape:Patch & {masks?:Uint8Array},options?:GrowthOptions):GrowthSite[]
 export interface Shape {positions: Float32Array; indices: Uint16Array | Uint32Array; rockPositions?: Float32Array; pigment?: Float32Array}
 export interface Surface extends Shape {colors: Float32Array; normals: Float32Array; material: Rock}
 export interface Bounds {min: XYZ; max: XYZ}
@@ -72,8 +90,8 @@ export interface Input extends Geology {
   formations?:PlacedFormation[]; water?:Water
   terrain?:Terrain; exclude?:XZ[][]; pieces?:Stone[]; sections?:Section[]; cliff?:Cliff; linings?:Lining[]
 }
-export type FormationKind='basalt'|'concretion'|'hoodoo'|'tsingy'|'tufa'
-export type FormationForm='organ'|'rosette'|'causeway'|'whole'|'split'|'trovant'|'spires'|'goblins'|'chimneys'|'mushroom'|'corridor'|'maze'|'blade'|'lump'|'pillar'|'ledge'
+export type FormationKind='arch'|'basalt'|'concretion'|'hoodoo'|'tsingy'|'tufa'
+export type FormationForm='gate'|'bridge'|'seaArch'|'organ'|'rosette'|'causeway'|'whole'|'split'|'trovant'|'spires'|'goblins'|'chimneys'|'mushroom'|'corridor'|'maze'|'blade'|'lump'|'pillar'|'ledge'
 export interface FormationOptions {
   kind?:FormationKind; form?:FormationForm; seed?:number; id?:string; lod?:Tier; size?:XYZ
   /** Metres of closed rock below the ground. */
@@ -87,7 +105,7 @@ export interface FormationOptions {
   shrinkage?:number
   /** Trovant: number of merged cementation centres. */
   growth?:number
-  /** Hoodoo: recession of the soft beds. */
+  /** Hoodoos and arches: recession of the soft beds or widening of the opening. */
   erosion?:number
   count?:number
   /** Tsingy: depth of the flutes and width of the joints. */
@@ -97,24 +115,28 @@ export interface PlacedFormation extends FormationOptions,Pick<Stone,'x'|'z'|'ya
 export interface FormationPart {start:number;count:number;vertex:number;vertices:number}
 export interface FormationShape extends Shape {
   pigment:Float32Array; rockPositions:Float32Array; fresh?:Uint32Array; parts:FormationPart[]
-  kind:FormationKind; form:FormationForm; rock:Rock; seed:number; lod:Tier; size:XYZ; bounds:Bounds; audit:Audit; triangles:number
+  /** Overlapping vertex ranges for narrow convex prisms around the arch opening. */
+  collisionBands?:Array<{vertex:number;vertices:number}>
+  kind:FormationKind; form:FormationForm; rock:Rock; seed:number; lod:Tier; size:XYZ; bounds:Bounds; peak:XYZ; audit:Audit; triangles:number
 }
 export function formation(options?:FormationOptions):FormationShape
-export const formations:Record<FormationKind,{rock:Rock;process:'cooling'|'shrinkage'|'erosion'|'rain';value:number;forms:Partial<Record<FormationForm,XYZ>>}>
+export const formations:Record<FormationKind,{rock:Rock;materials?:Partial<Record<FormationForm,Rock>>;process:'cooling'|'shrinkage'|'erosion'|'rain';value:number;forms:Partial<Record<FormationForm,XYZ>>}>
 export function processOf(kind:FormationKind,form?:FormationForm):'cooling'|'shrinkage'|'growth'|'erosion'|'rain'
 export function columnWidth(cooling:number):number
 export const tsingyCrest:number
 export interface Water {line:XYZ[];up?:XYZ}
 export function waterDistance(positions:Float32Array,water:Water):Float32Array
 export interface Collider {footprint:XZ[];bottom:number;top:number}
-export interface Mask {footprint:XZ[];depth:number;apron:number}
+export interface Mask {footprint:XZ[];contactFootprints?:XZ[][];depth:number;apron:number}
 export interface Contact {base:string|null; x:number; y:number; z:number}
 export interface Placement {
   id:string; footprint:XZ[]; collision:Bounds; bottom:number; top:number; growth:number[]
   mask?:Mask; supports:Contact[]; tilt?:number; audit?:Audit; cellSize?:number; peak?:XYZ
+  /** Separate ground contact outlines for a fixed arch, in world space. */
+  contactFootprints?:XZ[][]
   /** Share of the footprint above a terrain patch. */
   coverage?:number
-  /** One convex prism per column, tower or blade of a formation. */
+  /** One convex prism per column, tower, blade or band of a continuous arch. */
   colliders?:Collider[]
 }
 export interface Part extends Placement {material:Rock; cell:string; tint?:number}
