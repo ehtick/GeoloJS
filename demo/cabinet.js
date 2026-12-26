@@ -2,12 +2,13 @@ import * as T from 'three/webgpu'
 import {positionWorld,normalWorld,cameraPosition,vec2,vec3,float,mix,smoothstep,texture,fwidth,attribute} from 'three/tsl'
 import {stream,heightAt,scatter,formations,processOf} from '../src/index.js'
 import {studySky} from './stage.js'
+import {contactMap} from './ground.js'
 
-// Four cases, each with its own places. `eye` and `aim` frame the default
+// Each case has its own places. `eye` and `aim` frame the default
 // size. `ends` name the two extremes of the process control.
 export const cases={
   basalt:{name:'Basalt',process:'Cooling',ends:['Slow','Fast'],forms:{
-    organ:{label:'Organ pipes',title:'Organ pipes',place:'after Svartifoss, Iceland',note:'Stout columns below, a chilled tangle above. Faster cooling makes them slimmer.',eye:[-6.1,2.1,12.6],aim:[-.2,2.5,0]},
+    organ:{label:'Organ pipes',title:'Organ pipes',place:'after Svartifoss, Iceland',note:'Stout columns below, a chilled tangle above. Faster cooling makes them slimmer.',eye:[-5.8,3.54,12.3],aim:[-.22,2.16,.52]},
     rosette:{label:'Rosette',title:'Basalt rosette',place:'after Hljóðaklettar, Iceland',note:'A curved cooling front left a fan of columns. Broken ends reveal the flow beneath.',eye:[4.1,2.55,13.2],aim:[-.48,2.39,0]},
     causeway:{label:'Causeway',title:'The causeway',place:'after Giant’s Causeway, Northern Ireland',note:'Cross joints break the columns into steps with shallow ball-and-socket faces.',eye:[-5.9,3.5,9.9],aim:[-.2,.62,-.2],water:.12}
   }},
@@ -28,7 +29,7 @@ export const cases={
   }},
   tufa:{name:'Tufa',process:'Porosity',ends:['Dense','Porous'],forms:{
     lump:{label:'Boulders',title:'Tufa boulders',place:'as built into garden cascades',note:'Spring water coated moss and roots with lime. The plants rotted and left the holes.',eye:[-2.5,1.6,6],aim:[0,.5,0]},
-    pillar:{label:'Pillars',title:'Tufa pillars',place:'as built into garden grottoes',note:'Upright pieces with a ragged top frame a spring or a basin.',eye:[-2.7,1.6,6.4],aim:[0,.8,0]},
+    pillar:{label:'Pillars',title:'Tufa pillars',place:'as built into garden grottoes',note:'Upright pieces with a ragged top frame a spring or a basin.',eye:[-2.2,1.39,4.92],aim:[.08,.72,0]},
     ledge:{label:'Ledges',title:'Dripping ledges',place:'as built into garden cascades',note:'Water ran over the edge and grew drip stones on the underside.',eye:[-2.5,.95,5.6],aim:[0,.6,0]}
   }}
 }
@@ -60,7 +61,7 @@ export function cabinetPlan({kind,variant:form,lod,seed,process}) {
     const [w,h,d]=formations.tufa.forms[form]
     const spots=form==='pillar'?[['a',-.55,0,1],['b',.42,.12,.82],['c',-1.5,-.25,.7],['d',1.35,-.3,.92],['e',2.1,.3,.5]]:
       form==='lump'?[['a',-.35,0,1.05],['b',1.15,-.35,.8],['c',-1.7,-.4,.85],['d',.6,1,.4],['e',-1.1,1.05,.5],['f',2.2,.4,.5]]:[]
-    for(const [id,x,z,s] of spots)list.push({...base,id,x,z,yaw:(r()-.5)*2.6,size:[w*s,h*s,d*s],embed:h*s*.1,loose:form!=='pillar',detailCap:s<.6?'mid':undefined})
+    for(const [id,x,z,s] of spots)list.push({...base,id,x,z,yaw:(r()-.5)*2.6,size:[w*s,h*s,d*s],embed:h*s*.1,detailCap:s<.6?'mid':undefined})
     if(form==='ledge') {
       // Spring lips thicken back into their own foot. Each wider shelf
       // reaches the ground behind the one below it.
@@ -95,7 +96,7 @@ export function cabinetPlan({kind,variant:form,lod,seed,process}) {
 }
 
 // Quiet graybox: contour lines at 10 cm and a survey pole with 20 cm bands.
-export function cabinetStage(plan,{kind,variant},weather) {
+export function cabinetStage(plan,{kind,variant},weather,objects) {
   const group=new T.Group(),{water}=cases[kind].forms[variant],g=plan.terrain
   const n=g.rows.length,p=[],i=[]
   for(let j=0;j<n;j++)for(let k=0;k<n;k++) {
@@ -111,7 +112,11 @@ export function cabinetStage(plan,{kind,variant},weather) {
   const distance=positionWorld.xz.length()
   const tone=vec3(.158,.166,.171).mul(grain.r.sub(.5).mul(.22).add(wide.sub(.5).mul(.3)).add(1)).mul(line.mul(.17).mul(smoothstep(6,13,distance).oneMinus()).add(1))
   const damp=water===undefined?float(0):smoothstep(-.02,.13,positionWorld.y.sub(water)).oneMinus()
-  mat.colorNode=tone.mul(damp.mul(-.5).add(1))
+  const contacts=contactMap(objects,16)
+  const shade=texture(contacts,positionWorld.xz.div(16).add(.5)).r
+  mat.colorNode=tone.mul(damp.mul(-.5).add(1)).mul(shade.mul(.72).add(.28))
+  mat.aoNode=shade.mul(.56).add(.44)
+  mat.addEventListener('dispose',()=>contacts.dispose())
   mat.roughnessNode=mix(float(.96),float(.4),damp)
   // The floor dissolves into the horizon instead of ending at an edge.
   mat.transparent=true
@@ -140,7 +145,7 @@ export function cabinetStage(plan,{kind,variant},weather) {
   for(let k=0;k<pole.attributes.position.count;k++)c.push(1,1,1)
   pole.setAttribute('color',new T.Float32BufferAttribute(c,3))
   const bands=new T.MeshStandardNodeMaterial({roughness:.6})
-  const [x,z]={basalt:[4.75,1.55],concretion:[3.05,-1.4],hoodoo:[4.3,1.5],tsingy:[4.95,1],tufa:[2.9,-.9]}[kind]
+  const [x,z]={basalt:[4.75,1.55],concretion:[3.05,-1.4],hoodoo:[4.3,1.5],tsingy:[4.95,1],tufa:variant==='pillar'?[2.88,.5]:[2.9,-.9]}[kind]
   const y=heightAt(g,x,z)
   bands.colorNode=mix(vec3(.72,.7,.65),vec3(.52,.05,.025),positionWorld.y.sub(y).div(.4).fract().step(.5))
   const staff=new T.Mesh(pole,bands)

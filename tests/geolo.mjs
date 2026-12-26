@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Worker} from 'node:worker_threads'
-import {compile,scatter,talusFan,Corridor,heightAt,stream,inside,auditMesh,lining,bed,finish,settle,fixedSurface,planSections,sampleMask,gravelData,sandstonePores,elbeBed,createHeightfieldKernelAdapter} from '../src/index.js'
+import {cliffLine,compile,scatter,talusFan,Corridor,heightAt,stream,inside,auditMesh,lining,bed,finish,settle,fixedSurface,planSections,sampleMask,gravelData,sandstonePores,elbeBed,createHeightfieldKernelAdapter} from '../src/index.js'
 import {sandstonePoreTexture,stoneMaterial} from '../src/webgpu.js'
 import {GeologyWorker} from '../src/client.js'
 import {mesh,gravelTexture,gravelCoverage,gravelMaps} from '../src/three.js'
@@ -303,4 +303,29 @@ test('large numeric inputs fail before geometry or bucket loops become unbounded
   const p=new Float32Array([0,0,0,1,0,0,0,1,0,0,0,1]),i=new Uint16Array([0,2,1,0,1,3,0,3,2,1,2,3])
   assert.throws(()=>taubinSmooth(p,i,Infinity),/iterations/)
   assert.throws(()=>taubinSmooth(p,i,1,1e100),/lambda/)
+})
+
+test('cliff worker transfers full arrays and retains local spans until cancelled',async()=>{
+  const client=new GeologyWorker(nodeWorker,{reuse:true})
+  const stations=Array.from({length:8},(_,i)=>({id:String(i),toe:[i,0,0],crest:[i,2,-.4]}))
+  const plan={id:'bend',stations,lod:'far',axis:[1,0]},cache=new Map()
+  try{
+    const first=await client.cliffLine(plan,6)
+    assert.deepEqual(first,cliffLine(plan,cache))
+    const rock=mesh(first)
+    assert.equal(rock.geometry.getAttribute('bankMask').array,first.masks)
+    assert.equal(rock.geometry.getAttribute('bankMask').normalized,true)
+    rock.geometry.dispose();rock.material.dispose()
+    stations[4].crest[1]+=.5
+    const next=client.cliffLine(plan,7)
+    assert.equal(await client.cliffLine(plan,5),null)
+    const result=await next
+    assert.deepEqual(result,cliffLine(plan,cache))
+    assert.deepEqual(result.changed,['2','3','4','5'])
+    client.cancel()
+    const active=client.cliffLine(plan,8)
+    client.cancel()
+    assert.equal(await active,null)
+    assert.deepEqual(await client.cliffLine(plan,9),cliffLine(plan))
+  }finally{client.cancel()}
 })

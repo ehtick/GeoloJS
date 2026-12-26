@@ -11,11 +11,23 @@
 <header>
   <div class="primary">
     <div class="brand"><svg width="26" height="24" viewBox="0 0 35 31" fill="currentColor" aria-hidden="true"><path d="M1 18 13 3 26 1 32 9 19 10Z M1 21 20 13 32 12 34 17 20 19 4 26Z M5 29 21 22 34 20 30 27 17 30Z"/></svg><span>GeoloJS</span></div>
+    <div id="browse-rail" role="group" aria-label="Browse examples">
+      <button id="previous" aria-label="Previous example" aria-keyshortcuts="ArrowLeft"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+      <button id="browse" popovertarget="gallery" aria-label="Browse all examples" aria-describedby="browse-status">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        <span>Browse</span><span id="ordinal" aria-hidden="true"></span>
+      </button>
+      <button id="end-highlights" title="Stop the highlights" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="1"/></svg>Stop</button>
+      <button id="next" aria-label="Next example" aria-keyshortcuts="ArrowRight"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+      <span class="sr-only" aria-live="polite" id="browse-status"></span>
+    </div>
     <nav aria-label="Scenes">
-      <button data-view="cabinet" aria-pressed="true" title="Explore columns, boulders and towers shaped by cooling or erosion"><span class="long">Rock formations</span><span class="short">Formations</span></button>
+      <button data-view="cabinet" aria-pressed="true" title="Explore columns, boulders and towers shaped by cooling or erosion"><span class="long">Formations</span><span class="short">Forms</span></button>
+      <button data-view="bank" aria-pressed="false" title="Reshape a river bank or cutting along a line"><span class="long">Banks &amp; cuts</span><span class="short">Banks</span></button>
+      <button data-view="soil" aria-pressed="false" title="Explore soil layers and roots"><span class="long">Soil profiles</span><span class="short">Soil</span></button>
       <button data-view="outcrop" aria-pressed="false" title="Follow the same rock from a cliff to the stream below"><span class="long">Cliff & creek</span><span class="short">Cliff</span></button>
       <button data-view="cut" aria-pressed="false" title="Switch to a cut through the cliff and slide out a sandstone slab"><span class="long">Cross-section</span><span class="short">Cutaway</span></button>
-      <button data-view="stones" aria-pressed="false" title="Compare a boulder, a slab, standing stones and river pebbles"><span class="long">Individual stones</span><span class="short">Stones</span></button>
+      <button data-view="stones" aria-pressed="false" title="Compare a boulder, a slab, standing stones and river pebbles">Stones</button>
       <button data-view="field" aria-pressed="false" title="Explore two rows of stones along a field boundary and change the slope"><span class="long">Field edge</span><span class="short">Field</span></button>
     </nav>
   </div>
@@ -48,7 +60,25 @@
       <button data-rock="limestone" aria-pressed="false" title="Pale limestone with blocky fractures. Select to restore its natural surface."><i></i>Limestone</button>
       <button data-rock="granite" aria-pressed="false" title="Granite with rounded blocks. Select to restore its natural surface."><i></i>Granite</button>
     </div>
+    <div id="landforms" class="palette" role="group" aria-label="Bank type" hidden>
+      <button data-bank="loess" aria-pressed="true"><i></i>River bluff</button>
+      <button data-bank="chalk" aria-pressed="false"><i></i>Chalk coast</button>
+      <button data-bank="sandstone" aria-pressed="false"><i></i>Sandstone<span class="more"> cutting</span></button>
+      <button data-bank="slate" aria-pressed="false"><i></i>Slate<span class="more"> gorge</span></button>
+    </div>
+    <div id="horizons" class="palette" role="group" aria-label="Soil profile" hidden>
+      <button data-preset="loessOverGravel" aria-pressed="true"><i></i>Loess<span class="more"> over gravel</span></button>
+      <button data-preset="clayOverChalk" aria-pressed="false"><i></i>Clay<span class="more"> over chalk</span></button>
+      <button data-preset="riverTerrace" aria-pressed="false"><i></i>River terrace</button>
+      <button data-preset="forestBrownEarth" aria-pressed="false"><i></i>Forest<span class="more"> brown earth</span></button>
+    </div>
     <div class="parameters">
+      <label id="wear" hidden><b>Erosion</b><input id="erosion" type="range" min="0" max="100" step="1" value="74"></label>
+      <label id="level" hidden><b>Water</b><input id="water" aria-label="Water level" type="range" min="0" max="100" step="1" value="50"></label>
+      <button id="shape-line" aria-pressed="false" hidden title="Show points you can drag to change the bend and the height"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 17C9 4 14 20 19 7"/><circle cx="4" cy="19" r="2"/><circle cx="20" cy="5" r="2"/></svg><span>Edit line</span></button>
+      <button id="restore-line" hidden title="Restore the original bank line">Restore</button>
+      <span id="line-hint" hidden>Amber for height · Blue for bends</span>
+      <span id="profile-note" hidden>The striped rod is one metre tall.</span>
       <select id="variant" aria-label="Formation example" title="Choose an example"></select>
       <select id="form" aria-label="Cliff shape" title="Change the shape of the cliff" hidden><option value="wall">Wall</option><option value="shelf">Shelf</option><option value="pillar">Pillar</option><option value="alcove" hidden>Alcove</option></select>
       <label id="finish" hidden><span class="label">Surface</span><select id="surface" aria-label="Stone surface" title="Change the surface while keeping the shape"><option value="">Original rock</option></select></label>
@@ -60,10 +90,21 @@
     </div>
     <div class="mode">
       <select id="profile" aria-label="Mesh budget" title="Light mesh uses fewer triangles. Full mesh keeps more of the rock shape." hidden><option value="game">Light mesh</option><option value="full">Full mesh</option></select>
+      <button id="grove" hidden aria-pressed="false" title="Toggle woodland above the bank"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2-6 8h3l-5 7h16l-5-7h3zm0 15v5"/></svg>Trees</button>
       <button id="export" disabled title="Download the rock formation with vertex colors as a GLB file" aria-label="Download 3D model"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download<span class="more"> 3D</span></span></button>
     </div>
     <div class="hint" aria-hidden="true"><span>Drag to rotate <i></i> Scroll to zoom</span></div>
   </div>
+  <section id="gallery" popover aria-label="All examples">
+    <div class="gallery-head">
+      <h2>Explore the collection</h2>
+      <button id="play-highlights" title="Watch a short tour. Click or press Escape to stop."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16l13-8Z"/></svg>Play highlights</button>
+      <span>Use ← → or scroll over Browse</span>
+      <button class="close" popovertarget="gallery" popovertargetaction="hide" aria-label="Close gallery"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div id="shelves" role="group" aria-label="Filter examples"></div>
+    <div id="catalogue"></div>
+  </section>
   <section id="title" popover aria-label="Scene guide">
     <button class="close" popovertarget="title" popovertargetaction="hide" aria-label="Close help"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
     <small id="eyebrow"></small>
@@ -72,6 +113,7 @@
     <div class="guide">
       <p id="tip"></p>
       <dl>
+        <dt>Browse</dt><dd>Press ← or →, swipe over Browse or open the gallery. Scroll on a menu to change one setting.</dd>
         <dt>Rotate</dt><dd>Drag the rock.</dd>
         <dt>Zoom</dt><dd>Scroll or pinch.</dd>
         <dt>Camera</dt><dd><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><path d="M2 12h5m10 0h5M12 2v5m0 10v5"/></svg> Reset view <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l13 8-13 8z"/></svg> Play tour</dd>
@@ -85,6 +127,7 @@
 </header>
 <main id="viewer">
   <canvas aria-busy="true" aria-label="Interactive rock study. Drag to rotate and scroll or pinch to zoom."></canvas>
+  <div id="bank-line" hidden><svg width="100%" height="100%" aria-hidden="true"><path/><path/></svg></div>
   <div id="loading" data-mode="opening">
     <img id="rock-preview" alt="" decoding="async" fetchpriority="low" hidden>
     <div class="plate">

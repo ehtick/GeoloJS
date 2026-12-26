@@ -1,7 +1,7 @@
 # Sources and rights
 ## Demo previews
 
-The opening images in `docs/media` are renders of GeoloJS examples. They illustrate the formation and may differ from the selected variation. The 120 × 30 pixel `demo/swatches.png` is a strip of the four palette samples rendered from the synthetic sandstone, limestone and granite maps and the CC0 Rock Face diffuse map listed above. These previews are only used by the demo. They do not replace the original textures on the meshes.
+The opening images in `docs/media` and the contact sheet in `demo/gallery.webp` are renders of GeoloJS examples. The bank shapes, river beds, soil profiles and vegetation use generated geometry. No footage, model or texture from another engine's cliff demo is bundled. They illustrate the formation and may differ from the selected variation. The 120 × 30 pixel `demo/swatches.png` is a strip of the four palette samples rendered from the synthetic sandstone, limestone and granite maps and the CC0 Rock Face diffuse map listed below. These previews are only used by the demo. They do not replace the original textures on the meshes.
 
 GeoloJS is distributed under the [MIT license](LICENSE). The following sources are kept separate so consumers can use the geometry without any optional material assets.
 

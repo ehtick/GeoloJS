@@ -21,7 +21,7 @@ export function prepareAggregate(rock) {
 
 // Stamp each footprint only when the piece actually touches the ground.
 // Two penumbras approximate occlusion at the foot and below the outer lip.
-function contactMap(objects,span) {
+export function contactMap(objects,span) {
   function sheet() {
     const canvas=document.createElement('canvas')
     canvas.width=canvas.height=768

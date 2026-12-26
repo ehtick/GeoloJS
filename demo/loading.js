@@ -12,13 +12,24 @@ retry.onclick=()=>location.reload()
 
 // Only use a still that represents this formation. Other finishes, custom
 // shapes and data-saving mode use the lightweight strata drawing instead.
-function previewName({view,variant,rock,form},finish){
-  if(view==='cabinet')return variant==='lump'?'tufa':variant
+function previewName({view,kind,variant,rock,form,bank,preset},finish){
+  if(view==='bank')return 'bank-'+bank
+  if(view==='soil')return 'soil-'+preset
+  if(view==='cabinet')return kind==='tufa'?(variant==='lump'?'tufa':'tufa-'+variant):variant
   if(finish)return
   if(view==='outcrop'&&form==='wall')return {sandstone:'creek',gohrisch:'gohrisch',granite:'granite'}[rock]
   if(rock!=='sandstone')return
   if(view==='cut'&&form==='wall')return 'section'
   if(view==='stones'||view==='field')return view
+}
+
+export function finishing(name){
+  if(clean||panel.dataset.mode==='finishing')return
+  shown()
+  panel.dataset.mode='finishing'
+  subject.textContent=name
+  line.textContent='Adding surface detail'
+  panel.hidden=false
 }
 function clearPhoto(){
   photo.onload=null
@@ -28,8 +39,8 @@ function clearPhoto(){
 
 export function preparing({state,place,rock,scene,finish,legacy},surfaceOnly=false){
   if(clean)return
-  const cabinet=state.view==='cabinet',view=state.view
-  const title=cabinet?place.title:scene
+  const cabinet=['cabinet','soil','bank'].includes(state.view),view=state.view
+  const title=cabinet?place.title??place.label:scene
   line.textContent=surfaceOnly?'Preparing surface':'Preparing scene'
   retry.hidden=true
   if(opening){

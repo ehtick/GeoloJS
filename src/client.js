@@ -1,9 +1,12 @@
 import {RefinementWorker} from './refinement-worker.js'
 export {RefinementWorker}
 export class GeologyWorker extends RefinementWorker {
-  constructor(factory=()=>new Worker(new URL('./worker.js',import.meta.url),{type:'module'})) {
-    super(factory)
+  constructor(factory=()=>new Worker(new URL('./worker.js',import.meta.url),{type:'module'}),options) {
+    super(factory,options)
     this.revision=-Infinity
+  }
+  cliffLine(options,revision=0) {
+    return this.build({revision,cliffLine:options})
   }
   build(input={}) {
     const revision=input.revision??0

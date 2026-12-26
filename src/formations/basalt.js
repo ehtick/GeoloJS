@@ -16,7 +16,7 @@ function column(shell,poly,{map,from,to,level,steps,joints,detail,shade,phase,di
   if(!cell)return
   const [cx,cy]=centroid(cell)
   const n=cell.length,near=detail&&level===0
-  const bevel=near?.075:0
+  const bevel=near?.074+.021*Math.sin(phase*6.92):0
   const corners=[]
   for(let k=0;k<n;k++) {
     const p=cell[k]
@@ -38,7 +38,10 @@ function column(shell,poly,{map,from,to,level,steps,joints,detail,shade,phase,di
     if(best>=0)corners.splice(best,1)
   }
   const ring=(t,scale,tone,lift=0)=>corners.map(([a,b])=>{
-    const u=cx+(a-cx)*scale,v=cy+(b-cy)*scale
+    // Weathering takes a larger bite from an occasional corner. Keep the
+    // intact outline on the shaft and leave all break centres unchanged.
+    const loss=lift*weather*.13*Math.max(0,Math.sin(9*a+12*b+4.3*phase))**3
+    const u=cx+(a-cx)*(scale-loss),v=cy+(b-cy)*(scale-loss)
     return shell.vertex(map(u,v,t+lift*((a-cx)*shade.dipX+(b-cy)*shade.dipY)),shade.color(t,tone),[u,t+phase,v])
   })
   shell.body(()=>{
@@ -213,10 +216,15 @@ export function basalt({seed,id,level,form,size:[W,H,D],cooling,bend,root}) {
     const low=level0(u)-.2-.2*f()
     const q=Math.abs(u)/W*2
     const tall=crown*(.98-.61*q**2.6+.41*noise.fbm2(u*.62,v,3)-.26*ramp(.1*D,.5*D,v)*f())*(1-.36*crowd(u))
+    // The local cooling direction belongs to the whole joint. Sampling
+    // most of it at the centre prevents opposite walls crossing at the tip
+    // where neighbouring columns converge. A small curl survives at the rim.
+    const skew=noise.fbm2(u*1.12+9.4,v*1.24,2)
     const upperMap=(a,b,t)=>{
-      const s=t-low,A=fan(a)*ramp(0,crown*.5,s),B=.27*(b/D*2)
+      const s=t-low,A=(fan(u+.24*(a-u))+.28*skew)*ramp(0,crown*.5,s)
+      const B=.24*(b/D*2)+.32*skew
       const [x,,z]=map(a,b,Math.min(low,base))
-      return [x+Math.sin(A)*s*.72,low+s*(.8+.2*Math.cos(A)),z+B*s*.55]
+      return [x+Math.sin(A)*s*.66,low+s*(.74+.26*Math.cos(A)),z+B*s*.55]
     }
     if(tall<.22)continue
     column(shell,cell,{map:upperMap,from:low,to:low+tall*(.9+.15*f()),level,steps:level===2?1:2,detail:edge&&v>0,

@@ -187,7 +187,7 @@ export interface SoilLayer {
 export interface SoilOptions {
   id?:string; seed?:number; lod?:Tier; path:XZ[]; closed?:boolean; top?:AlongPath
   preset?:'loessOverGravel'|'clayOverChalk'|'riverTerrace'|'forestBrownEarth'
-  layers?:SoilLayer[]; toolMarks?:boolean; slumps?:boolean
+  layers?:SoilLayer[]; toolMarks?:boolean; slumps?:boolean; profile?:'game'|'full'
 }
 export interface SoilProfile extends Shape {
   id:string; seed:number; lod:Tier; length:number; closed:boolean; stations:number[]
@@ -195,3 +195,28 @@ export interface SoilProfile extends Shape {
   boundaries:{type:SoilType; top:XYZ[]; bottom:XYZ[]; start:number; count:number}[]
 }
 export function soilProfile(options:SoilOptions):SoilProfile
+
+export type CliffLineKind='loess'|'chalk'|'sandstone'|'slate'
+export interface CliffLineStation {
+  id:string; toe:XYZ; crest:XYZ
+}
+export interface CliffLineOptions {
+  id?:string; stations:CliffLineStation[]
+  /** Increasing horizontal direction. Inferred from the first setback or, for vertical banks, from the end toes. */
+  axis?:XZ
+  kind?:CliffLineKind; seed?:number; depth?:number; erosion?:number; waterLevel?:number|null; lod?:Tier
+}
+export interface CliffLineSection {id:string; first:number; steps:number}
+export interface CliffLine {
+  id:string; kind:CliffLineKind; lod:Tier; seed:number; depth:number; waterLevel:number|null; rows:number
+  sections:CliffLineSection[]; changed:string[]; removed:string[]
+  positions:Float32Array; normals:Float32Array; colors:Float32Array; indices:Uint16Array|Uint32Array
+  /** Four bytes per vertex for soil, wetness, cuts and green cover. */
+  masks:Uint8Array
+  /** One XYZ pair and bend value per sampled column. */
+  toe:Float32Array; crest:Float32Array; bend:Float32Array
+  bounds:Bounds; triangles:number
+}
+/** Use a separate cache per cliff line. Its values are owned by cliffLine. */
+export type CliffLineCache=Map<string,unknown>
+export function cliffLine(options:CliffLineOptions,cache?:CliffLineCache):CliffLine

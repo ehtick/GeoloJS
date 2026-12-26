@@ -1,16 +1,16 @@
 import * as T from 'three/webgpu'
-import {attribute,reflector,positionWorld,cameraPosition,vec2,vec3,mix,smoothstep,uniform,dFdx,dFdy} from 'three/tsl'
+import {attribute,reflector,positionWorld,cameraPosition,vec2,vec3,float,mix,smoothstep,uniform,dFdx,dFdy} from 'three/tsl'
 
 // Layer 0 is common to both views. The main view sees the detailed bank
 // on layer 1. Its reflected camera sees a low-frequency proxy on layer 2.
-export function streamSurface(geometry,camera) {
+export function streamSurface(geometry,camera,level=-.095,coast=false,lift=null,sample=null,ends=null) {
   const phase=uniform(0)
   const mat=new T.MeshBasicNodeMaterial({transparent:true,depthWrite:false})
   const reflection=reflector({resolutionScale:.36,bounces:false,samples:0})
   const at=positionWorld
   const p=at.xz
-  const flow=attribute('flow','vec2')
-  const depth=flow.y.clamp(0,1)
+  const flow=sample??attribute('flow','vec2')
+  const depth=(lift?flow.y.add(lift):flow.y).clamp(0,1)
   const x=p.x,z=p.y.sub(flow.x.mul(.73))
   const width=dFdx(p).length().max(dFdy(p).length())
   const stripe=(a,b,speed,gain,shift)=>{
@@ -22,7 +22,15 @@ export function streamSurface(geometry,camera) {
   const wake=x.mul(5.33).add(z.mul(2.42)).sub(phase.mul(1.71)).sin()
   const pulse=x.mul(16).sub(z.mul(6.51)).sub(phase.mul(4.01)).cos()
   const shallow=smoothstep(.032,.19,depth).oneMinus()
+  let bank=null
+  if(ends){
+    const dist=p.y.sub(flow.x),along=x.sub(ends[0]).min(x.negate().add(ends[1]))
+    const contact=smoothstep(-.7,.32,along).mul(smoothstep(-1.54,-.54,dist))
+    bank=mix(float(1),smoothstep(-.21,.46,dist),contact)
+  }
+  const drift=x.mul(.81).add(z.mul(.49)).add(pulse.mul(.035)).sin()
   const ruffle=shallow.mul(.43).add(wake.mul(.21)).add(.78)
+    .mul(sample?drift.mul(.29).add(.69):1)
   const cross=stripe(8,33,2.1,1,wake.mul(1.9)).add(stripe(-6,71,-2.5,.51,pulse))
     .add(stripe(22,123,7.8,.26,pulse.mul(1.34).add(wake)))
   const along=stripe(22,-12,5.3,.84,wake).add(stripe(63,19,10.4,.51,pulse))
@@ -36,13 +44,18 @@ export function streamSurface(geometry,camera) {
   const absorb=path.mul(-1.51).exp().oneMinus()
   const sun=vec3(.681,.58,.449)
   const glitter=eye.add(sun).normalize().dot(normal).clamp(0,1).pow(440).mul(1.92)
-  reflection.uvNode=reflection.uvNode.add(vec2(nx.mul(.115),nz.mul(.139)))
+  const offset=vec2(nx.mul(.115),nz.mul(.139))
+  reflection.uvNode=reflection.uvNode.add(bank?offset.mul(smoothstep(.04,.64,depth)).mul(bank):offset)
   reflection.target.rotation.x=-Math.PI/2
-  reflection.target.position.y=-.095
-  const tint=mix(vec3(.081,.128,.097),vec3(.021,.071,.061),smoothstep(.015,.19,depth))
-  const bounce=fresnel.mul(.805).add(.182)
+  reflection.target.position.y=level
+  const tint=coast?mix(vec3(.135,.199,.176),vec3(.036,.105,.126),smoothstep(.025,.52,depth)):
+    mix(vec3(.081,.128,.097),vec3(.021,.071,.061),smoothstep(.015,.19,depth))
+  const bounce=fresnel.mul(sample?.72:.805).add(sample?.14:.182)
   const opacity=bounce.add(bounce.oneMinus().mul(absorb)).clamp(.04,1)
-  mat.colorNode=mix(tint,reflection.rgb.mul(1.34),bounce.div(opacity)).add(vec3(1,.907,.74).mul(glitter))
+  // Near a vertical face the camera can sample beyond the clipped mirror.
+  // Fade that narrow band to water in shade instead of leaking the sky.
+  const reflected=bank?mix(tint.mul(vec3(.79,.65,.56)),reflection.rgb.mul(1.28),bank):reflection.rgb.mul(1.34)
+  mat.colorNode=mix(tint,reflected,bounce.div(opacity)).add(vec3(1,.907,.74).mul(glitter))
   mat.opacityNode=opacity
   mat.addEventListener('dispose',()=>reflection.dispose())
   const water=new T.Mesh(geometry,mat)

@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { Worker } from 'node:worker_threads';
 import { planLandscaping } from '../src/landscaping-planner.js';
-import { compile, surfaceData, laminaData, sandstonePores } from '../src/index.js';
+import { cliffLine, heightAt, soilProfile, compile, surfaceData, laminaData, sandstonePores } from '../src/index.js';
 import { weatherData } from '../src/weather.js';
 
 const prefix='/GeoloJS/';
@@ -77,7 +77,7 @@ try {
   assert.ok(result.metrics.signedVolume>0);
   assert.ok(result.meshes[0].positions instanceof Float32Array);
   await worker.terminate();
-  const moduleName=entry.match(/(?<!landscaping-)worker-[\w-]+\.js/)[0];
+  const moduleName=entry.match(/(?<![\w-])worker-[\w-]+\.js/)[0];
   const url=new URL(moduleName,entryURL);
   const moduleResponse=await fetch(url);
   assert.equal(moduleResponse.status,200);
@@ -124,6 +124,40 @@ try {
       worker.postMessage({kind,size:128});
     });
     assert.deepEqual(bytes,generate(128),kind+' bytes match the synchronous generator');
+  }
+  await worker.terminate();
+  const bank={id:'bend',kind:'chalk',seed:42,lod:'far',waterLevel:-.095,axis:[1,0],
+    stations:[-12,-6,0,6,12].map((x,i)=>({id:'c'+i,toe:[x,-.84,.5],crest:[x,3,0]}))};
+  const soil={preset:'riverTerrace',lod:'mid',seed:7,profile:'game'};
+  for(const [pattern,input,verify] of [
+    [/bake-bank-[\w-]+\.js/,bank,result=>{
+      assert.deepEqual(result.wall,cliffLine(bank));
+      assert.ok(result.ground.flow instanceof Float32Array&&result.contacts.length>0);
+      const {positions:p,u,v,origin,step}=result.ground;
+      const rows=Array.from({length:v},(_,j)=>Array.from({length:u},(_,i)=>p[3*(j*u+i)+1]));
+      const bed={origin,step:[step,step],rows};
+      for(const piece of result.contacts){
+        assert.ok(piece.supports.some(({base,x,y,z})=>base===null&&heightAt(bed,x,z)>=y-1e-5));
+      }
+    }],
+    [/profile-worker-[\w-]+\.js/,soil,result=>{
+      const expected=soilProfile({...soil,path:[[-2.2,.35],[-1,0],[1,0],[2.2,.22]],top:2.08});
+      assert.deepEqual(result,{...expected,preset:soil.preset});
+    }]
+  ]){
+    const name=entry.match(pattern)[0];
+    assert.equal((await fetch(new URL(name,entryURL))).status,200);
+    worker=new Worker(new URL('./helpers/web-worker.mjs',import.meta.url),{
+      workerData:{entry:new URL('assets/'+name,root).href}
+    });
+    const data=await new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(new Error(name+' timed out')),15000);
+      worker.once('message',message=>{clearTimeout(timer);message.error?reject(new Error(message.error)):resolve(message.result)});
+      worker.once('error',e=>{clearTimeout(timer);reject(e)});
+      worker.postMessage(input);
+    });
+    verify(data);
+    await worker.terminate();
   }
   console.log(`PASS production workers, JS MIME, material manifest and relative URLs at ${prefix}`);
 } finally {

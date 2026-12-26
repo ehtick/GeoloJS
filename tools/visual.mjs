@@ -30,7 +30,7 @@ async function run(mode){
     if(['warning','error'].includes(m.type()))console.log(m.type(),m.text().slice(0,650))
     if(m.type()==='error'&&!m.text().includes('WebGL Device Lost'))errors.push(m.text())
   })
-  const gpu=mode==='gpu'||mode==='cabinet'
+  const gpu=mode==='gpu'||mode==='cabinet'||mode==='explore'
   let resume
   if(mode==='cabinet'){
     const gate=new Promise(resolve=>{resume=resolve})
@@ -39,7 +39,7 @@ async function run(mode){
       await route.continue()
     },{times:1})
   }
-  const startView=mode.startsWith('cabinet')?'':['bank','motion','portrait'].includes(mode)?'&view=field':mode==='section'?'&view=cut':
+  const startView=mode.startsWith('cabinet')||mode.startsWith('explore')?'':['bank','motion','portrait'].includes(mode)?'&view=field':mode==='section'?'&view=cut':
     mode==='gohrisch'?'&rock=gohrisch':'&view=outcrop'
   await page.goto(url+'?qa&'+(gpu?'':'gl')+(mode==='raw'?'&raw':'')+(mode==='closed-motion'?'&closed':'')+startView)
   if(resume){
@@ -126,7 +126,63 @@ async function run(mode){
     await ready()
     assert.equal(errors.length,0)
   }
-  if(mode.startsWith('cabinet')) {
+  if(mode.startsWith('explore')){
+    const state=()=>page.evaluate(()=>({...study.state}))
+    await page.click('#browse')
+    await page.locator('#shelves button',{hasText:'Banks'}).click()
+    await page.locator('#catalogue button',{hasText:'River bluff'}).click()
+    await ready()
+    assert.equal((await state()).view,'bank')
+    const scene=()=>page.evaluate(()=>[study.scene.children.at(-1).uuid,study.camera.position.toArray()])
+    const before=await scene()
+    await page.locator('#water').press('End')
+    await ready()
+    assert.equal((await state()).water,100)
+    assert.equal(await page.evaluate(()=>study.scene.getObjectByName('River surface').position.y),.5)
+    assert.deepEqual(await scene(),before)
+    await page.click('#shape-line')
+    await page.locator('.crest-handle').nth(3).press('ArrowUp')
+    await shot(mode+'-bend')
+    assert.equal((await state()).edits,'4.5.0')
+    assert.deepEqual((await scene())[1],before[1])
+    await page.keyboard.press('Escape')
+    const [download]=await Promise.all([page.waitForEvent('download'),page.click('#export')])
+    assert.equal(download.suggestedFilename(),'geolojs-bank-loess-42-near.glb')
+    const bytes=await readFile(await download.path())
+    const file=JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)))
+    assert.equal(file.meshes.length,1)
+    const prim=file.meshes[0].primitives[0],meta=file.nodes.find(n=>n.extras?.geolojs).extras.geolojs
+    assert.ok(prim.attributes._BANKMASK!==undefined)
+    assert.equal(file.accessors[prim.indices].count,3*Number(await page.locator('canvas').getAttribute('data-rock-triangles')))
+    assert.equal(meta.cliffLine.stations[4].crest[1],4.52+.05)
+    assert.equal(meta.visibleWaterLevel,.405)
+    await page.goBack();await ready()
+    assert.equal((await state()).edits,'')
+    await page.click('#next');await ready()
+    assert.equal((await state()).view,'cut')
+    assert.ok(await page.locator('#refit').isVisible())
+    await page.keyboard.press('ArrowLeft');await ready()
+    assert.equal((await state()).view,'bank')
+    await page.click('[data-view=soil]');await ready()
+    await page.click('[data-preset=riverTerrace]');await shot(mode+'-terrace')
+    assert.equal((await state()).preset,'riverTerrace')
+    if(mode==='explore'){
+      await page.setViewportSize({width:390,height:844})
+      await page.click('[data-view=cabinet]');await ready()
+      const touch=await page.context().newCDPSession(page)
+      const box=await page.locator('#browse-rail').boundingBox()
+      for(const [type,offset] of [['touchStart',83],['touchMove',53],['touchMove',23],['touchEnd',null]]){
+        const touchPoints=offset===null?[]:[{x:box.x+offset,y:box.y+box.height/2}]
+        await touch.send('Input.dispatchTouchEvent',{type,touchPoints})
+      }
+      await ready()
+      assert.equal((await state()).view,'bank')
+      assert.ok(await page.locator('#gallery').isHidden())
+      await touch.detach()
+    }
+    assert.deepEqual(errors,[])
+    console.log('PASS gallery, water, edited bank GLB, Back, slab and soil')
+  }else if(mode.startsWith('cabinet')) {
     const count=()=>page.locator('canvas').getAttribute('data-rock-triangles').then(Number)
     const settled=async()=>{await page.waitForFunction(()=>canvasReady(),null,{timeout:60000});await ready()}
     await page.evaluate(()=>{window.canvasReady=()=>{const c=document.querySelector('canvas');return c.dataset.ready&&/tris/.test(document.querySelector('#stats').textContent)}})

@@ -73,3 +73,24 @@ test('malformed paths, layers, lenses and oversized cuts fail early',()=>{
     {layers:[{...flat,type:'missing'}]},{layers:[{...flat,thickness:0}]},{layers:[{...flat,lenses:[{}]}]},
     {seed:NaN},{top:()=>Infinity},{top:1e28},{path:[[0,0],[1e6,0]]}])assert.throws(()=>make(o),RangeError)
 })
+
+test('game cuts preserve soil contacts and keep loose grain cost bounded',()=>{
+  const path=[[0,0],[1.5,.4],[3,.4]]
+  const full=make({path,lod:'near'})
+  assert.deepEqual(full,make({path,lod:'near',profile:'full'}))
+  let previous=full.triangles
+  for(const lod of ['near','mid','far']){
+    const wall=make({path,lod,profile:'game'})
+    assert.ok(wall.triangles<previous*.55)
+    assert.equal(wall.boundaries.length,full.boundaries.length)
+    for(const [k,b] of wall.boundaries.entries()){
+      assert.equal(b.type,full.boundaries[k].type)
+      assert.ok(Math.abs(b.bottom[0][1]-full.boundaries[k].bottom[0][1])<1e-6)
+      if(k)assert.deepEqual(wall.boundaries[k-1].bottom,b.top)
+    }
+    assert.ok(wall.normals.every(Number.isFinite))
+    assert.ok(wall.indices.every(i=>i<wall.positions.length/3))
+    previous=wall.triangles
+  }
+  assert.throws(()=>make({profile:'unknown'}),RangeError)
+})

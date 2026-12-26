@@ -3,7 +3,10 @@ import {stream} from '../src/geology.js'
 
 // Draw one branched spray into the cutout atlas. Every leaf belongs to a
 // petiole, every petiole to a twig. No downloaded forest imagery is used.
+const sheets=new Map()
 function spray(fern=false) {
+  const cached=sheets.get(fern)
+  if(cached){const map=new T.CanvasTexture(cached);map.anisotropy=4;return map}
   const size=512,canvas=document.createElement('canvas')
   canvas.width=canvas.height=size
   const ctx=canvas.getContext('2d'),r=stream(66,'canopy',fern?'fern':'leaf')
@@ -49,6 +52,7 @@ function spray(fern=false) {
   }
   if(fern)twig(256,510,-Math.PI/2,485,0)
   else for(let j=0;j<3;j++)twig(256,508,-1.55+(j-1)*.46,219+r()*25,2)
+  sheets.set(fern,canvas)
   const map=new T.CanvasTexture(canvas)
   map.anisotropy=4
   return map
@@ -96,10 +100,14 @@ export function ledges(result) {
   return [...sites.values()]
 }
 
-export function woodland(seed,height,river,trail,result) {
+export function woodland(seed,height,river,trail,result,bank,lod='near') {
+  const far=bank&&lod==='far',mid=bank&&lod==='mid'
   const r=stream(seed,'ravine','trees'),wood=buffers(),foliage=buffers(),ferns=buffers()
   const V=T.Vector3,up=new V(0,1,0),group=new T.Group()
-  function twig(start,end,r0,r1,color,segments) {
+  function twig(start,end,r0,r1,color,segments,emit=true) {
+    // Preserve all tree positions and lean across tiers. A culled branch
+    // consumes the same random color samples as its visible counterpart.
+    if(!emit){for(let j=0;j<segments;j++)r();return}
     const d=end.clone().sub(start).normalize(),side=new V().crossVectors(d,Math.abs(d.y)<.9?up:new V(1,0,0)).normalize()
     const axis=new V().crossVectors(d,side)
     let k=wood.p.length/3
@@ -127,34 +135,44 @@ export function woodland(seed,height,river,trail,result) {
     }
   }
   const trees=[]
-  for(let n=0;n<165;n++){
+  if(bank){
+    // Leave occasional windows above the bank. Every tree is rooted on
+    // the same sampled crest or on the shoulder behind it.
+    for(const [x,back] of [[-10.2,1.3],[-8.6,.69],[-6.84,1.65],[-4.8,2.4],[2.43,1.23],[4.3,.76],[7.18,1.13],[8.95,2.44],[10.13,.97]])
+      trees.push([x,bank(x)-back])
+    for(let n=0;n<39;n++)trees.push([(r()-.5)*24,-5.7-r()*8.2])
+  }else for(let n=0;n<165;n++){
     const x=(r()-.5)*53,z=-3.1-r()*19
     trees.push([x,z])
   }
-  for(let n=0;n<44;n++)trees.push([(n%2?1:-1)*(13.5+r()*8),-3+r()*6])
-  for(const [x,z] of trees){
+  if(!bank)for(let n=0;n<44;n++)trees.push([(n%2?1:-1)*(13.5+r()*8),-3+r()*6])
+  for(const [i,[x,z]] of trees.entries()){
+    const retained=i<9||(!far&&!mid)||(far?i%4===0:i%2===0)
     const near=Math.abs(x)<10&&z>-8
-    const Y=height(x,z)-.35, H=4.2+r()*8.8
+    const Y=height(x,z)-.35, H=bank?3.7+r()*5.28:4.2+r()*8.8
     const radius=H*(.011+.017*r()),leanX=(r()-.5)*1.25,leanZ=(r()-.5)*1.5
     const bark=new T.Color(0x443329).multiplyScalar(.49+r()*.87)
     const green=new T.Color().setHSL(.175+r()*.076,.34+r()*.34,.118+r()*.156)
+    if(bank)green.setHSL(.154+r()*.087,.26+r()*.37,.067+r()*.092)
     let o=new V(x,Y,z)
     for(let k=0;k<5;k++){
       const t=(k+1)/5
       const end=new V(x+leanX*t+(r()-.5)*radius,Y+H*t,z+leanZ*t+(r()-.5)*radius)
-      twig(o,end,radius*(1.2-t),radius*Math.max(.055,1-t),bark,near?8:4)
+      twig(o,end,radius*(1.2-t),radius*Math.max(.055,1-t),bark,near?8:4,retained)
       if(k>=1){
         const branches=near?3:2
         for(let b=0;b<branches;b++){
           const a=(b+r()*.67)/branches*6.28+k*1.78,span=H*(.07+r()*.21)*(1.36-t)
           const base=o.clone().lerp(end,(b+r())/branches)
           const tip=base.clone().add(new V(Math.cos(a)*span,H*(.04+r()*.11),Math.sin(a)*span))
-          twig(base,tip,radius*.34,radius*.041,bark,3)
+          twig(base,tip,radius*.34,radius*.041,bark,3,retained&&(!far||b===0))
           for(let q=0;q<(near?6:3);q++){
             const angle=a+q*2.39
             const length=(.84+r()*.93)*(near?1:1.75)
             const color=green.clone().multiplyScalar((.68+r())*(.62+t*.61))
-            frond(foliage,tip,angle,length*.78,length*.85,length*(.6+r()),length*.43,color,1)
+            const lift=length*(.6+r())
+            if(retained&&(!far||q%2===0))
+              frond(foliage,tip,angle,length*(far?1.06:.78),length*.85,lift,length*.43,color,1)
           }
         }
       }
@@ -162,13 +180,13 @@ export function woodland(seed,height,river,trail,result) {
     }
   }
   // Bracken at the rock toe and along the high-water mark.
-  for(let j=0;j<235;j++){
-    const x=(r()-.5)*17,z=1.2+r()*5.45
-    if(Math.abs(z-river(x))<1.06||Math.abs(z-trail(x))<.8)continue
-    const size=.16+.64*r()**2
+  for(let j=0;j<(far?0:mid?25:bank?50:235);j++){
+    const x=(r()-.5)*(bank?23:17),z=bank?bank(x)-.045-r()*.49:1.2+r()*5.45
+    if(!bank&&(Math.abs(z-river(x))<1.06||Math.abs(z-trail(x))<.8))continue
+    const size=bank?.12+.39*r()**2:.16+.64*r()**2
     const o=new V(x,height(x,z)-.018,z)
     const tint=new T.Color().setHSL(.18+r()*.09,.36+r()*.35,.105+r()*.107)
-    for(let k=0;k<9;k++){
+    for(let k=0;k<(bank?5:9);k++){
       const a=k*2.39+r()*.4,f=size*(.5+.6*r())
       frond(ferns,o,a,f*.28,f*.87,f*(.93+r()*.63),f*.96,tint,5)
     }
@@ -187,16 +205,20 @@ export function woodland(seed,height,river,trail,result) {
     }
   }
   const hedge=stream(seed,'ravine','understory')
-  for(let j=0;j<390;j++){
-    const x=(hedge()-.5)*34,z=-8+hedge()*11
-    if(Math.abs(x)<6.25&&z>-2.25)continue
+  for(let j=0;j<(far?39:mid?72:bank?113:390);j++){
+    const x=(hedge()-.5)*(bank?23.6:34),z=bank?bank(x)-.1-hedge()**1.5*4:-8+hedge()*11
+    if(!bank&&Math.abs(x)<6.25&&z>-2.25)continue
     const o=new V(x,height(x,z)-.06,z),span=.24+hedge()**2*1.18
     const tint=new T.Color().setHSL(.15+.11*hedge(),.39+hedge()*.32,.07+.14*hedge())
     for(let k=0;k<8;k++){
       const L=span*(.61+hedge()*.76)
-      frond(foliage,o,k*2.39+hedge()*.8,L*.65,L*.83,L*(.8+hedge()*.68),L*.35,tint)
+      frond(foliage,o,k*2.39+hedge()*.8,L*.65,L*.83,L*(.8+hedge()*.68),L*.35,tint,far||mid?1:2)
     }
   }
-  group.add(wood.mesh({},true),foliage.mesh({map:spray(),alphaTest:.43},true),ferns.mesh({map:spray(true),alphaTest:.4},true))
+  const trunks=wood.mesh({},true),leaves=foliage.mesh({map:spray(),alphaTest:.43},true)
+  trunks.name='Trunks'
+  leaves.name='Canopy'
+  group.add(trunks,leaves)
+  if(ferns.i.length)group.add(ferns.mesh({map:spray(true),alphaTest:.4},true))
   return group
 }

@@ -7,6 +7,7 @@ export function geometry(data) {
   for(const [name,source] of [['position','positions'],['normal','normals'],['color','colors']])
     if(data[source]) geo.setAttribute(name,new BufferAttribute(data[source],3))
   geo.setIndex(new BufferAttribute(data.indices,1))
+  if(data.masks&&data.crest&&data.toe)geo.setAttribute('bankMask',new BufferAttribute(data.masks,4,true))
   if(data.joints)geo.setAttribute('jointTrace',new BufferAttribute(data.joints,2))
   if(data.rockPositions)geo.setAttribute('rockPosition',new BufferAttribute(data.rockPositions,3))
   if(data.waterDistance)geo.setAttribute('waterDistance',new BufferAttribute(data.waterDistance,1))

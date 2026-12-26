@@ -163,12 +163,17 @@ function sediment(layer,above,below,t,h,s,grain,mass,distance) {
 }
 
 export function soilProfile({id='soil',seed=42,lod='near',path,closed=false,top=0,
-  preset='loessOverGravel',layers=presets[preset],toolMarks=false,slumps=true}={}) {
-  if(!TIERS.includes(lod)||!Number.isFinite(seed)||!Object.hasOwn(presets,preset))throw RangeError('Invalid soil options')
-  const step={near:.012,mid:.025,far:.055}[lod],beds=horizons(layers,step)
+  preset='loessOverGravel',layers=presets[preset],toolMarks=false,slumps=true,profile='full'}={}) {
+  if(!['game','full'].includes(profile)||!TIERS.includes(lod)||!Number.isFinite(seed)||!Object.hasOwn(presets,preset))throw RangeError('Invalid soil options')
+  // Preserve the detailed soil survey as the API default. Runtime cuts
+  // spend most vertices on the layer contacts and resolve fewer loose grains.
+  const game=profile==='game'
+  const step=(game?{near:.024,mid:.047,far:.091}:{near:.012,mid:.025,far:.055})[lod]
+  const beds=horizons(layers,step)
   const {columns,length}=stations(path,closed,step,beds.reduce((n,b)=>n+b.rows+1,0))
   const {fbm3,worley2}=createRockNoise(seed)
   const random=stream(seed,id,'slump'),mesh=buffers()
+  mesh.coverage=game?{near:.45,mid:.22,far:.06}[lod]:1
   const distance=(s,a)=>closed?Math.abs(s-a-Math.round((s-a)/length)*length):Math.abs(s-a)
   const scarCount=slumps?Math.ceil(length/4):0
   const scars=Array.from({length:scarCount},(_,i)=>({
@@ -284,10 +289,19 @@ export function soilProfile({id='soil',seed=42,lod='near',path,closed=false,top=
 }
 
 // An irregular equator seated in the cut with a narrower crown.
-function clast({vertex,quad,indices},rand,[x,y,z],{nx,nz},r,color) {
+function clast({vertex,quad,indices,coverage},rand,[x,y,z],{nx,nz},r,color) {
   const n=7,angle=rand()*6.28,tilt=rand()-.5,aspect=.43+.53*rand()
   const front=vertex(x+nx*r*.85,y,z+nz*r*.85,color,1.08)
   const back=vertex(x-nx*r*.72,y,z-nz*r*.72,color,.45)
+  if(coverage<1){
+    const sides=coverage<.1?4:5
+    for(let i=0;i<sides;i++){
+      const a=angle+i*2*Math.PI/sides,w=r*(.84+.32*rand()),u=Math.cos(a)*w,v=Math.sin(a)*w*aspect+tilt*u
+      const ring=vertex(x+nz*u,y+v,z-nx*u,color,.65+.27*rand()),next=back+1+(i+1)%sides
+      indices.push(front,ring,next,back,next,ring)
+    }
+    return
+  }
   for(let i=0;i<n;i++) {
     const a=angle+i*2*Math.PI/n,w=r*(.78+.38*rand()),u=Math.cos(a)*w,v=Math.sin(a)*w*aspect+tilt*u
     for(const d of [-.18,.52]) {
@@ -306,8 +320,9 @@ function root(mesh,rand,[x,y,z],c,length,r,branch=false) {
   const {vertex,quad}=mesh,{nx,nz}=c
   const color=[.34,.192,.078],drift=(rand()-.5)*(branch?1.8:1)
   let previous
-  for(let j=0;j<=9;j++) {
-    const t=j/9
+  const steps=mesh.coverage<1?4:9
+  for(let j=0;j<=steps;j++) {
+    const t=j/steps
     let first
     for(let i=0;i<4;i++) {
       const a=i*Math.PI/2,w=r*(1-.94*t)
@@ -315,7 +330,7 @@ function root(mesh,rand,[x,y,z],c,length,r,branch=false) {
       if(!i)first=index
     }
     if(j)for(let i=0;i<4;i++)quad(previous+i,previous+(i+1)%4,first+(i+1)%4,first+i)
-    if(!branch&&j>1&&j<7&&rand()<.43)
+    if(!branch&&j>1&&j<Math.min(steps,7)&&rand()<.43)
       root(mesh,rand,[x,y,z],c,length*(.13+.28*rand()),r*.32,true)
     previous=first
     const u=(drift+rand()-.5)*length*.095
@@ -326,7 +341,7 @@ function root(mesh,rand,[x,y,z],c,length,r,branch=false) {
 
 function decorate(mesh,rand,c,point,type,color,step,j,k,fan) {
   if(!j&&!k&&type==='turf') {
-    if(rand()<step*43)root(mesh,rand,point,c,.11+.24*rand(),.001+.003*rand())
+    if(rand()<step*43*mesh.coverage)root(mesh,rand,point,c,.11+.24*rand(),.001+.003*rand())
     const [x,y,z]=point
     c.rim=mesh.vertex(x-.145*c.nx,y,z-.145*c.nz,[.079,.115,.023])
     for(let i=0;i<5;i++) {
@@ -340,7 +355,7 @@ function decorate(mesh,rand,c,point,type,color,step,j,k,fan) {
   }
   const crumb=type==='topsoil'||type==='turf'
   const density=fan>0?510:type==='gravel'?330:crumb?420:type==='chalk'||type==='weatheredRock'?53:14
-  if(j&&point[1]>c.foot+.009&&rand()<density*step*step) {
+  if(j&&point[1]>c.foot+.009&&rand()<density*step*step*mesh.coverage) {
     const r=Math.min((point[1]-c.foot)*.78,(.006+rand()**2*.039)*(crumb?.39:1))
     const base=crumb||type==='chalk'?color:blend(color,[.28,.25,.22],rand())
     const tint=.42+1.12*rand()

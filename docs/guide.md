@@ -1,6 +1,6 @@
 # GeoloJS guide
 
-[Stone surfaces](#stone-surfaces) · [Strange formations](#strange-formations) · [Slate along a line](#slate-along-a-line) · [One plan, three resolutions](#one-plan-three-resolutions) · [Gohrisch weathering](#gohrisch-weathering) · [A matching break](#a-matching-break) · [Closed rock and game rendering](#closed-rock-and-game-rendering) · [Ground and contacts](#ground-and-contacts) · [Streams and moisture](#streams-and-moisture) · [Road interface](#road-interface) · [Three.js and workers](#threejs-and-workers) · [Reproducible checks](#reproducible-checks)
+[Stone surfaces](#stone-surfaces) · [Strange formations](#strange-formations) · [Banks and cuts](#banks-and-cuts) · [Soil profiles](#soil-profiles) · [Slate along a line](#slate-along-a-line) · [One plan, three resolutions](#one-plan-three-resolutions) · [Gohrisch weathering](#gohrisch-weathering) · [A matching break](#a-matching-break) · [Closed rock and game rendering](#closed-rock-and-game-rendering) · [Ground and contacts](#ground-and-contacts) · [Streams and moisture](#streams-and-moisture) · [Road interface](#road-interface) · [Three.js and workers](#threejs-and-workers) · [Reproducible checks](#reproducible-checks)
 
 ## Stone surfaces
 
@@ -89,6 +89,38 @@ The counts are for seed 42. Fast cooling makes more and slimmer columns and can 
 - For a tufa cascade, use `restOn` to place a `ledge` across supporting pieces. Use `loose: false` and an `embed` for upright pillars. Pockets darken the vertex colors. The material uses the `weather` map to resolve fine pores.
 - `kind: 'drum'` on a piece makes a broken column segment. Set `pigment: [r, g, b]` on a piece to tint talus like its parent formation.
 
+## Banks and cuts
+
+[Try the river bluff](https://maxliebscher.github.io/GeoloJS/?bank=loess). Use **Edit line** to move an interior station. Arrow keys move a focused handle by 5 cm, or 25 cm with Shift. Browser Back undoes a change. The scene link stores edits in centimetres.
+
+```js
+import { cliffLine } from 'geolojs'
+
+const options = {
+  id: 'outside-bend', kind: 'loess', seed: 42, lod: 'mid',
+  axis: [1, 0], waterLevel: 0, depth: 2.8, erosion: .74,
+  stations: [
+    { id: 'a', toe: [0, -.8, 0], crest: [0, 3, -.8] },
+    { id: 'b', toe: [3, -.8, -1], crest: [3, 4, -1.6] },
+    { id: 'c', toe: [7, -.8, .2], crest: [7, 2.6, -.4] }
+  ]
+}
+const cache = new Map()
+const bank = cliffLine(options, cache)
+options.stations[1].crest[1] += .3
+const revised = cliffLine(options, cache)
+console.log(revised.changed, revised.removed, revised.triangles)
+```
+
+- Supply 2 to 2,048 unique station IDs with paired XYZ coordinates in local metres. Y is up. Use **loess**, **chalk**, **sandstone** or **slate**. `depth` measures the return behind the face (0.15 to 30 m). `erosion` runs from 0 to 1. Leave `waterLevel` null for a dry cutting.
+- The horizontal XZ `axis` points along the run. The exposed side is +Z for an axis of [1, 0]. The generator infers the axis from the first horizontal setback. If all crests are vertically above their toes, it uses the line between the end toes. Toe and crest must project to the same position along it, with a rise of 0.4 to 30 m. Advance at least 8 cm per station. Split hairpins into separate runs with their own axes. Keep the axis fixed during edits. The host supplies any road alignment, crossfall and exclusions.
+- Each span uses a cubic curve and at most one neighboring station at either end. Pass the same cache for repeated edits to one run at one tier. `changed` identifies intervals whose relief was resampled, keyed by their starting station. `removed` lists retired intervals. The generator repacks one welded, closed mesh, including its end caps and back, on every call. Clear the cache to release its samples.
+- The indexed result includes `positions`, unit `normals`, linear RGB `colors`, `indices` and `bounds`. Four bytes per vertex in `masks` encode soil, wetness, fracture and green cover, in that order. `mesh(bank)` from `geolojs/three` exposes them as the normalized attribute `bankMask`. Use `?view=bank&debug=fracture` in the demo, or choose `soil`, `wet` or `cover`.
+- `toe` and `crest` are packed XYZ rails. `bend` is signed curvature strength in [−1, 1], with positive values toward the exposed side. The example uses it to place scour and gravel bars. Each section starts at column `first` and ends at `first + steps`. The front vertex for column `i` and row `j` is `i * (bank.rows + 1) + j`. Row zero is the toe. Successive tiers use 48, 24 and 12 vertical intervals and nested horizontal samples.
+- The **Water** slider shifts the visible level by up to 50 cm around the long-term scour line. It updates reflections and dampness without moving the wall. The GLB contains the wall at its original metric coordinates. Read the `geolojs` node extras for `cliffLine` options, `visibleWaterLevel` and `maskChannels`. Pass the options back to `cliffLine` to regenerate the shape. The custom vertex attribute is `_BANKMASK`.
+
+For asynchronous editing, create `const jobs = new GeologyWorker(undefined, { reuse: true })` from `geolojs/client`. Use `await jobs.cliffLine(options, revision)` with increasing integer revisions. A completed worker can keep its interval cache. Interrupting a busy worker drops that cache and resolves the superseded job with null. Call `jobs.cancel()` when the editor closes. The default worker is single-use.
+
 ## Soil profiles
 
 ```js
@@ -113,7 +145,9 @@ const clay = cut.boundaries.find(b => b.type === 'clay')
 marker.position.set(...clay.top[i])
 ```
 
-[Open the example locally](http://127.0.0.1:8796/soil.html). Choose a preset and orbit or zoom. Try `?preset=clayOverChalk&view=close` or change the view to `roots`, `toe`, `eye` or `far`. The console reports generation time, submitted triangles and calls per build.
+[Open Soil profiles](https://maxliebscher.github.io/GeoloJS/?view=soil). The example starts with **Light mesh** (`profile: 'game'`), using roughly 24, 47 and 91 mm sampling and fewer individual stones. **Full mesh** (`profile: 'full'`) retains the original density and remains the library default. Both expose the same horizon definitions and material contacts.
+
+[Open the standalone example locally](http://127.0.0.1:8796/soil.html). Choose a preset and orbit or zoom. Try `?preset=clayOverChalk&view=close` or change the view to `roots`, `toe`, `eye` or `far`. The console reports generation time, submitted triangles and calls per build.
 
 - Pass a two-point XZ line or points sampled along a curve. The exposed side lies to the right as seen from above (+Z along +X). Set `closed: true` for the inside of a pit. Either winding works. Sampling starts at the first point and follows positive signed area in XZ around a pit. The floor, backfill and surrounding ground belong to the host. Leave space for up to .38 m of debris and avoid tight folds or self-crossing paths.
 - `top` is a Y coordinate (default 0) or a function of distance, X and Z. Use local coordinates in metres and a continuous top around closed loops. The default `lod` is `near` (about 12 mm between samples), with `mid` (25 mm) and `far` (55 mm) for distance. Details are resampled per tier. A cut can contain up to 1.2 million wall grid samples before decoration.

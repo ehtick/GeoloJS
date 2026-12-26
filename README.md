@@ -1,5 +1,5 @@
 <h1 align="center">GeoloJS</h1>
-<p align="center">Strange stone, grown from a seed, for <strong>Three.js</strong> · WebGPU &amp; WebGL&nbsp;2</p>
+<p align="center">Procedural rock, riverbanks and soil for <strong>Three.js</strong> · WebGPU &amp; WebGL&nbsp;2</p>
 
 <p align="center">
   <a href="https://maxliebscher.github.io/GeoloJS/"><img src="docs/media/open-lab.svg" width="328" alt="Open the live lab"></a>
@@ -15,12 +15,15 @@
 <p align="center">
   <a href="https://maxliebscher.github.io/GeoloJS/GeoloJS-Launch.mp4"><strong>Launch trailer · 31 seconds · Sound on</strong></a><br>
   <a href="#cabinet-of-curiosities">Gallery</a> ·
+  <a href="#banks-and-cuts">Banks &amp; cuts</a> ·
   <a href="#quick-start">Quick&nbsp;start</a> ·
   <a href="#for-games">For games</a> ·
   <a href="docs/guide.md">Guide</a> ·
   <a href="THIRD_PARTY.md">Sources</a> ·
   <a href="LICENSE">MIT</a>
 </p>
+
+**[Bend a riverbank](https://maxliebscher.github.io/GeoloJS/?view=bank).** Choose **Edit line**. Lift the amber points, move the blue ones, then raise **Water** to see how much of the gravel bar disappears.
 
 **[Cool a lava flow](https://maxliebscher.github.io/GeoloJS/?kind=basalt&variant=organ).** Drag **Cooling** from slow to fast. The stout columns split into slim ones and the tangle above them tightens.
 
@@ -30,11 +33,26 @@ GeoloJS builds rock formations, loose stones and gravel from a seed and a handfu
 
 ## Cabinet of curiosities
 
-Every picture opens a live scene. In **Rock formations**, choose a shape and drag its slider. **New variation** generates another example. **Download 3D** saves the rocks as a GLB file.
+Every picture opens a live scene. Use **← →** to step through the 43 examples. On a phone, swipe across **Browse**. Open **Browse** to pick a picture or **Play highlights** to let the scenes advance. Scroll over a menu to change just that setting.
+
+In **Formations**, choose a shape and drag its slider. **New variation** generates another example. **Download 3D** saves the rocks as a GLB file.
 
 To explore a fracture, open **Cross-section** and drag the slab directly or use **Move slab**. Drag the wall to rotate the view. If you have a different rock selected, choose **Try sandstone slab**. **Flip** shows the opposite side.
 
 Use your browser’s Back button to undo a choice. **Help → Copy scene link** shares the current rock, surface, variation and slider settings. Camera movement stays local.
+
+### Banks and cuts
+
+<p align="center">
+  <a href="https://maxliebscher.github.io/GeoloJS/?bank=loess"><img src="docs/media/bank-loess.webp" width="49%" alt="A wooded loess bluff above water and a gravel bar"></a>
+  <a href="https://maxliebscher.github.io/GeoloJS/?bank=chalk"><img src="docs/media/bank-chalk.webp" width="49%" alt="Pale chalk coast cut by dark joints"></a>
+  <a href="https://maxliebscher.github.io/GeoloJS/?bank=sandstone"><img src="docs/media/bank-sandstone.webp" width="49%" alt="Thick sandstone beds exposed in a dry cutting"></a>
+  <a href="https://maxliebscher.github.io/GeoloJS/?bank=slate"><img src="docs/media/bank-slate.webp" width="49%" alt="Slanting slate sheets and fallen fragments in a gorge"></a>
+</p>
+
+The same [line generator](docs/guide.md#banks-and-cuts) follows a bend through loess, chalk, sandstone or slate. **Download 3D** saves the closed wall, its colors, four masks and the metric control points in a GLB. The water, plants and loose gravel stay in the demo.
+
+For a closer look underground, compare [loess over gravel](https://maxliebscher.github.io/GeoloJS/?preset=loessOverGravel), [clay over chalk](https://maxliebscher.github.io/GeoloJS/?preset=clayOverChalk), a [river terrace](https://maxliebscher.github.io/GeoloJS/?preset=riverTerrace) and [forest soil](https://maxliebscher.github.io/GeoloJS/?preset=forestBrownEarth).
 
 ### Born in fire
 
@@ -134,10 +152,11 @@ This uses vertex colors and works with any Three.js renderer. For weathering, mo
 | Few draw calls | One indexed buffer per rock type and cell |
 | Distance levels | `near`, `mid` and `far` share a plan. The spires go from 26,572 to 10,248 to 2,456 triangles. |
 | Collision | One convex prism per column, tower or blade. The prisms keep the tsingy corridor open for a body of 0.3 m radius. |
+| A curved bank | [Paired toe and crest points](docs/guide.md#banks-and-cuts), local edits and stable seams between levels |
 | Pits and trenches | [Layered soil cuts](docs/guide.md#soil-profiles) with sampled contacts, roots and loose gravel |
 | Your own terrain | [Pass your triangles](docs/guide.md#ground-and-contacts), and stones rest on the faces you draw |
 | Rivers | [Wet rock and moss](docs/guide.md#streams-and-moisture) that follow a sloping water surface |
-| No stalls | [Module worker](docs/guide.md#threejs-and-workers) with transferred buffers |
+| Background builds | [Module worker](docs/guide.md#threejs-and-workers) with transferred buffers |
 | Another engine | GLB export in the lab, plain typed arrays in the core |
 
 The [guide](docs/guide.md) covers every option, from process values and fractures to roadside gravel.
@@ -146,7 +165,7 @@ The [guide](docs/guide.md) covers every option, from process values and fracture
 
 Use Node.js 24 and run `npm ci` followed by `npm run dev`. Open [the local demo](http://127.0.0.1:8796/). Drag to rotate and scroll or pinch to zoom. **Reset** recenters the camera and **Tour** starts a short camera move. The example pauses when idle and caps motion at 60 fps. Use `?gl` to force WebGL 2, `?raw` for rock vertex colors or `?synthetic` to omit both optional scans. Start on a [shelf](https://maxliebscher.github.io/GeoloJS/?form=shelf), [cut pillar](https://maxliebscher.github.io/GeoloJS/?form=pillar&view=cut), [specimen group](https://maxliebscher.github.io/GeoloJS/?view=stones) or [measured field edge](https://maxliebscher.github.io/GeoloJS/?view=field). The parameters `rock`, `seed`, `lod` and `slope` also accept the values used by the example.
 
-To install your own build, run `npm pack` here, then install the resulting tarball in the consuming project with `npm install /path/to/geolojs-0.6.2.tgz`. Install `three@0.185.0` for the adapters. The core imports no renderer and has no clock, camera, editor, network requests or animation loop.
+To install your own build, run `npm pack` here, then install the resulting tarball in the consuming project with `npm install /path/to/geolojs-0.7.0.tgz`. Install `three@0.185.0` for the adapters. The core imports no renderer and has no clock, camera, editor, network requests or animation loop.
 
 The trailer renders from the same demo with `npm run film`. It needs ffmpeg.
 

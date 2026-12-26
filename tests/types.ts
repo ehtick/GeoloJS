@@ -1,4 +1,4 @@
-import { soilProfile, compile, Corridor, outcrop, visibleIndices, elbeBed, sandstonePores, formation, formations, processOf, waterDistance, heightAt, slateFace, type Input, type Patch } from 'geolojs'
+import { soilProfile, compile, Corridor, outcrop, visibleIndices, elbeBed, sandstonePores, formation, formations, processOf, waterDistance, heightAt, slateFace, cliffLine, type CliffLineCache, type CliffLineOptions, type Input, type Patch } from 'geolojs'
 import { soilMaterial, mesh,gravelTexture,gravelCoverage,gravelMaps } from 'geolojs/three'
 import { stoneMaterial, weatherTexture, laminaTexture, sandstonePoreTexture } from 'geolojs/webgpu'
 import { GeologyWorker } from 'geolojs/client'
@@ -48,3 +48,18 @@ mesh(slate)
 const cut=soilProfile({path:[[0,0],[1,1]],layers:[{type:'ash',thickness:.04,boundary:'sharp'}]})
 mesh(cut,soilMaterial())
 const horizonPoint:[number,number,number]=cut.boundaries[0].bottom[0]
+const bankOptions:CliffLineOptions={id:'bank',kind:'chalk',axis:[1,0],lod:'mid',waterLevel:.2,
+  stations:[{id:'a',toe:[0,0,0],crest:[0,2,-.6]},{id:'b',toe:[2,0,0],crest:[2,2,-.6]}]}
+const bankCache:CliffLineCache=new Map()
+const bank=cliffLine(bankOptions,bankCache)
+const bankWorker=new GeologyWorker(undefined,{reuse:true})
+bankWorker.cliffLine(bankOptions,3).then(line=>line?.changed)
+bankWorker.cancel()
+const bankMasks:Uint8Array=bank.masks
+const bankBounds:[number,number,number]=bank.bounds.max
+bank.sections.map(s=>s.first+s.steps)
+bank.bend.map(v=>v+bankMasks[0]+bankBounds[0])
+// @ts-expect-error Cliff stations require an ID.
+cliffLine({stations:[{toe:[0,0,0],crest:[0,2,0]}]})
+// @ts-expect-error Cliff materials use the cliff-line vocabulary.
+cliffLine({...bankOptions,kind:'granite'})
