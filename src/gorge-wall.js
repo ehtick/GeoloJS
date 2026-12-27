@@ -2,11 +2,22 @@ import {cross,point,clamp,rise} from './gorge-field.js'
 import {stream} from './geology.js'
 import {chockSize} from './gorge-debris.js'
 
+function span(p,a,b) {
+  const x=p[3*a]-p[3*b],y=p[3*a+1]-p[3*b+1],z=p[3*a+2]-p[3*b+2]
+  return x*x+y*y+z*z
+}
 // A monotone zipper joins dense shared station cuts to coarser inner rows.
-export function strip(a,b,triangle,ua,ub) {
+export function strip(a,b,triangle,ua,ub,p) {
   let i=0,j=0
   while(i<a.length-1||j<b.length-1){
-    if(j===b.length-1||i<a.length-1&&(ua?ua[i+1]<ub[j+1]:(i+1)*(b.length-1)<(j+1)*(a.length-1))){
+    // Split a regular face along the ledge. A fixed diagonal crosses
+    // oblique seams and leaves a row of saw teeth at grazing angles.
+    if(p&&i+1<a.length&&j+1<b.length&&(ua?
+      ua[i]===ub[j]&&ua[i+1]===ub[j+1]:a.length===b.length&&i===j)&&
+      span(p,a[i+1],b[j])<span(p,a[i],b[j+1])){
+      triangle(a[i],b[j],a[i+1]);triangle(a[i+1],b[j],b[j+1])
+      i++;j++
+    }else if(j===b.length-1||i<a.length-1&&(ua?ua[i+1]<ub[j+1]:(i+1)*(b.length-1)<(j+1)*(a.length-1))){
       triangle(a[i],b[j],a[i+1]);i++
     }else{
       triangle(a[i],b[j],b[j+1]);j++
@@ -57,20 +68,25 @@ function detach(cfg,side,cols,m) {
     const i=Math.floor(k/(height+1)),j=k%(height+1)
     const edge=!i||i===width||!j||j===height
     const u=i/width,t=j/height
-    const d=.87*deepest+.13*v.d+thickness+(t-.5)*lean+.17*Math.abs(u-.36*t-.2)
-      +.09*field.noise.fbm2(v.h*3,5*u,2)
+    // Two changes of strike catch raking light on the fresh face. Keep
+    // the same surface on both halves, including the small scar at the toe.
+    const facet=u+.44*t-.91
+    const splinter=rise(.108,.028,Math.abs(facet))*(1-rise(.32,.68,t))
+    const d=.87*deepest+.13*v.d+thickness+(t-.5)*lean+.21*Math.abs(u-.36*t-.2)
+      -.16*Math.abs(facet)-.063*splinter+.125*field.noise.fbm2(v.h*3,5*u,2)
     const p=point(v.c,sign*d,v.h)
     // The parting pinches towards its back. Two intersecting release planes
     // trim the brittle corners instead of extruding a rectangular sleeve.
-    const inset=.018+.023*Math.abs(t-u)+.019*Math.max(0,2*u+t-1.42)
+    const inset=.041+.058*Math.abs(t-u)+.056*Math.max(0,2*u+t-1.42)
     for(let k=0;k<3;k++)p[k]+=(center[k]-p[k])*inset
-    const grey=.86+.19*field.noise.fbm2(6*u,5*t,2)
-    const rgb=(field.dry?[.52,.244,.134]:field.alpine?[.335,.33,.31]:[.306,.232,.157]).map(s=>s*grey)
+    const rind=rise(.24,0,Math.min(u,t,1-u,1-t))
+    const grey=.84+.34*field.noise.fbm2(6*u,5*t,2)-.16*rind-.23*splinter
+    const rgb=(field.dry?[.47,.204,.102]:field.alpine?[.211,.222,.218]:[.306,.232,.157]).map(s=>s*grey)
     const mask=[0,0,.07,0]
-    const b=vertex(slab,p,rgb,mask,1,0)
+    const b=vertex(slab,p,rgb,mask,.92-.17*rind,0)
     back.push(b)
     if(edge) {
-      cut.push(vertex(m,p,rgb,mask,.72,0))
+      cut.push(vertex(m,p,rgb,mask,.45,0))
       pairs.push(v.index,stone[k])
     }else{
       const k=v.index
@@ -78,7 +94,7 @@ function detach(cfg,side,cols,m) {
       // wall vertices for the scar rather than leaving unused vertices.
       for(let f=0;f<3;f++){m.p[3*k+f]=p[f];m.rgb[3*k+f]=rgb[f]}
       for(let f=0;f<4;f++)m.mask[4*k+f]=mask[f]
-      m.age[k]=0;m.ao[k]=.8
+      m.age[k]=0;m.ao[k]=.76-.18*rind
       cut.push(k)
     }
     pairs.push(cut[k],b)
@@ -86,7 +102,7 @@ function detach(cfg,side,cols,m) {
   }
   for(let i=0;i<width;i++){
     const col=(table,n)=>table.slice(id(n,0),id(n,0)+height+1)
-    strip(col(stone,i),col(stone,i+1),block)
+    strip(col(stone,i),col(stone,i+1),block,null,null,slab.p)
     strip(col(back,i),col(back,i+1),(a,b,c)=>block(a,c,b))
     strip(col(cut,i),col(cut,i+1),wall)
   }
@@ -101,6 +117,39 @@ function detach(cfg,side,cols,m) {
     block(stone[p],back[q],stone[q]);block(stone[p],back[p],back[q])
   }
   return {slab,pairs}
+}
+
+// Estimate the two crossed horizons on the common four-step lattice.
+// This sees the real lip of a cavity. A change of tier cannot slide the
+// shade along the rock, and there is no screen pass or extra vertex data.
+function shelter(cols,rows,m,dry) {
+  const anchors=cols.filter(c=>c.u%4===0).map(c=>c.face.filter((_,k)=>c.axis[k]%4===0))
+  const across=anchors.length-1,up=rows/4
+  const values=new Float32Array((up+1)*(across+1))
+  const angle=(a,b)=>{
+    const d=a.d-b.d,x=b.c.x-a.c.x,z=b.c.z-a.c.z,y=b.p[1]-a.p[1]
+    return d/Math.sqrt(x*x+y*y+z*z+d*d+.0001)
+  }
+  for(let i=0;i<=across;i++)for(let j=0;j<=up;j++){
+    const a=anchors[i][j]
+    let top=0,base=0,side=0
+    if(j&&j<up){
+      const hi=angle(a,anchors[i][j+1]),lo=angle(a,anchors[i][j-1])
+      top=Math.max(0,hi,j+3<=up?angle(a,anchors[i][j+3]):0)
+      base=Math.max(0,hi+lo)
+    }
+    if(i&&i<across)side=Math.max(0,angle(a,anchors[i-1][j])+angle(a,anchors[i+1][j]))
+    values[i*(up+1)+j]=clamp(1-(dry?.93:1.04)*(.34*top+.19*base+.31*side),.31,1)
+  }
+  for(const col of cols){
+    const u=col.u*.25,i=Math.min(across-1,Math.floor(u)),left=i*(up+1),right=left+up+1
+    for(let n=0;n<col.face.length;n++){
+      const v=col.axis[n]*.25,j=Math.min(up-1,Math.floor(v)),offset=v-j
+      const a=values[left+j]*(1-offset)+values[left+j+1]*offset
+      const b=values[right+j]*(1-offset)+values[right+j+1]*offset
+      m.ao[col.face[n].skin]*=a+(b-a)*(u-i)
+    }
+  }
 }
 
 export function wall(cfg,side) {
@@ -135,9 +184,19 @@ export function wall(cfg,side) {
         const flank=clamp(x,-1,1)*clamp(2-Math.abs(x))
         const brow=clamp(y,-1,1)*clamp(2-Math.abs(y))
         const bevel=Math.max(0,Math.abs(brow)-.32)
-        q-=.063*flank*bevel*(.84+.19*brow+.13*flank)
-        t-=(.095*(hi-lo)/rows)*brow*Math.max(0,Math.abs(flank)-.41)
-        q+=.013*brow*clamp(2-Math.abs(x))
+        q-=.054*flank*bevel*(.91+.14*brow+.095*flank)
+        t-=(.091*(hi-lo)/rows)*brow*Math.max(0,Math.abs(flank)-.41)
+        // Ragged diagonal breaks follow a weaker bed. Taper gently into
+        // the adjacent uncut samples, without moving the station rails.
+        const cut=rise(2.42,1.02,Math.abs(x))*rise(2.82,1,Math.abs(y))
+        // Apply the tilt *after* the horizontal shear, along its new
+        // coordinate. Independent offsets can fold the triangular corner
+        // against the back of the socket when their gradients oppose.
+        q+=.009*brow*clamp(2-Math.abs(x))+.008*cut*field.noise.fbm2(phase+x,.74*y,2)
+        const shear=(q-.5)*6
+        const slip=.092*Math.sin(phase+.87)+.069*sign
+        const parting=slip*clamp(shear,-1.23,1.23)+.048*field.noise.fbm2(shear*2.15+phase,.56*y,2)
+        t+=cut*(hi-lo)*parting/rows
       }
       const f=end?c:cross(a,b,q)
       const sample=field.face(f,side,t)
@@ -160,15 +219,19 @@ export function wall(cfg,side) {
         const border=rise(.285,.163,Math.abs(u-.5))*rise(lo-4,lo,level)*rise(hi+4,hi,level)
         const v=sample.h,depth=sample.d-f.width*.5
         const angular=.135*Math.abs(v*.88-q*1.22-1.42)+.085*Math.abs(q*4-.44*v-1.32)
-        const face=f.width*.5-.248+clamp(depth,-.43,.57)*.32+Math.min(.24,angular)+.046*field.noise.fbm2(q*15,v*2.7,2)
+        const x=(u-.5)*6,y=(level-(lo+hi)*.5)*2/(hi-lo)
+        const corner=rise(.61,1.52,Math.abs(.87*x+.64*y))
+        const wedge=clamp(.58*x-.45*y+.41*sign,-.6,.86)
+        const face=f.width*.5-.295+clamp(depth,-.43,.57)*.39+Math.min(.19,angular)
+          +.071*field.noise.fbm2(q*15,v*2.7,2)+.152*corner+.14*wedge
         sample.d+=(face-sample.d)*border
         sample.p=point(f,sign*sample.d,v)
       }
       // The soft bench retreats first. Its overhanging roof is the source
       // of the failure. Keep the recess when restoring the unbroken panel.
       if(source&&!end&&level<lo) {
-        const erosion=rise(0,4,lo-level)*rise(.48,.235,Math.abs(q-.5))
-        const hollow=Math.max(0,f.width*.5+.52+.117*field.noise.fbm2(q*6,sample.h*2,2)-sample.d)
+        const erosion=rise(0,4,lo-level)*rise(.481,.271,Math.abs(q-.5))
+        const hollow=Math.max(0,f.width*.5+.68+.105*field.noise.fbm2(q*6,sample.h*2,2)-sample.d)
         sample.d+=hollow*erosion
         sample.p=point(f,sign*sample.d,sample.h)
         sample.ao*=1-.24*erosion
@@ -177,7 +240,7 @@ export function wall(cfg,side) {
       face.push({...sample,index,skin:index,c:f})
     }
     const skin=face.map(v=>v.skin)
-    cols.push({c,face,skin,axis})
+    cols.push({c,face,skin,axis,u:stations[i]})
     if(end)for(let j=0;j<=rows;j++){
       const v=face[j],step=.075
       const d=dir=>field.face({...c,x:c.x+dir*step*c.nz,z:c.z-dir*step*c.nx},side,j/rows).p
@@ -185,12 +248,13 @@ export function wall(cfg,side) {
       faceNormal(m,v.index,skin[Math.max(0,j-1)],skin[Math.min(rows,j+1)],r[0]-l[0],r[1]-l[1],r[2]-l[2],-sign)
     }
   }
+  shelter(cols,rows,m,field.dry)
   for(let i=0;i<w;i++){
     const l=cols[i].skin,r=cols[i+1].skin
     if(broke&&i>=i0&&i<i1){
-      strip(l.slice(0,low+1),r.slice(0,low+1),triangle)
-      strip(l.slice(high),r.slice(high),triangle)
-    }else strip(l,r,triangle,cols[i].axis,cols[i+1].axis)
+      strip(l.slice(0,low+1),r.slice(0,low+1),triangle,null,null,m.p)
+      strip(l.slice(high),r.slice(high),triangle,null,null,m.p)
+    }else strip(l,r,triangle,cols[i].axis,cols[i+1].axis,m.p)
   }
   const breakage=broke?detach({...cfg,i0,i1,j0:low,j1:high},side,cols,m):null
   m.front=m.tri.length

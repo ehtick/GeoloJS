@@ -3,7 +3,8 @@ import {positionWorld,normalWorld,cameraPosition,vec2,vec3,float,mix,smoothstep,
 import {stream,heightAt,scatter,formations,processOf} from '../src/index.js'
 import {studySky} from './stage.js'
 import {contactMap} from './ground.js'
-import {river,reflectedBank} from './water.js'
+import {river,reflectedBank,streamSurface} from './water.js'
+import {basins} from './basins.js'
 import {archGrowth} from './growth.js'
 
 // Each case has its own places. `eye` and `aim` frame the default
@@ -33,6 +34,12 @@ export const cases={
     mesa:{label:'Mesa',title:'Desert mesa',place:'Caprock · arid plateau',
       note:'A hard cap protects a flat summit. As the face retreats along vertical joints, debris spreads around the base.',
       eye:[-6.46,4.41,16.35],aim:[-.24,2.05,.17]},
+    rocheMoutonnee:{label:'Ice polish',title:'Ice-carved granite',place:'Roche moutonnée · glacial erosion',
+      note:'Follow the grooves up the smooth slope. On the other side the ice tore away entire blocks along joints.',
+      process:'Plucking',ends:['Light','Deep'],eye:[8.85,7.15,12.45],aim:[.12,1.42,.09]},
+    potholes:{label:'Potholes',title:'Glacial potholes',place:'Basalt · St. Croix River, USA',
+      note:'Swirling sand and stones drilled these basins. Lower the scour to see the shallowest ones emerge above the water.',
+      process:'Scour',ends:['Shallow','Deep'],eye:[-4.91,11.31,8.29],aim:[0,1.01,0],water:1.27},
     seaStack:{label:'Sea stack',title:'Sea stack',place:'Basalt · tidal coast',
       note:'Waves cut a notch above the waterline. Orbit the stack to see the broken ridge trailing into shallow water.',
       process:'Waves',ends:['Calm','Rough'],eye:[5.55,3.63,15.46],aim:[-.54,3.02,-.25],water:.35}
@@ -73,13 +80,13 @@ export const cases={
 const relief=(x,z)=>.075*Math.sin(x*.52+1.2)*Math.cos(z*.44)+.034*Math.sin(x*1.3-z*.9)
 const span=30,pitch=.5
 function terrain(kind,form) {
-  const beach=cases[kind].forms[form].water!==undefined
+  const beach=form!=='potholes'&&cases[kind].forms[form].water!==undefined
   return {origin:[-span/2,-span/2],step:[pitch,pitch],rows:Array.from({length:span/pitch+1},(_,j)=>Array.from({length:span/pitch+1},(_,i)=>{
     const x=i*pitch-span/2,z=j*pitch-span/2,d=Math.hypot(x,z)
     // The sea arch stands in a flooded cove. Keep the rear bed submerged
     // too, so both feet sit below the water when viewed from behind.
     if(form==='seaArch'||form==='seaStack')return relief(x,z)-.06-.007*(x*x+z*z)
-    if(form==='talus')return relief(x,z)*.14
+    if(form==='talus'||form==='rocheMoutonnee'||form==='potholes')return relief(x,z)*.14
     // The other shore cases slope gently below the water in front.
     return relief(x,z)+(beach?-.085*(z-.4):0)+.008*Math.max(0,d-8)**2*(z<0?1:beach?-.4:.35)
   }))}
@@ -217,20 +224,25 @@ export function cabinetStage(plan,{kind,variant},weather,result,camera) {
   const grain=texture(weather,positionWorld.xz.mul(.41)),wide=texture(weather,positionWorld.xz.mul(.063)).r
   const level=positionWorld.y.div(.1),line=smoothstep(.0,1.3,level.sub(.5).fract().sub(.5).abs().div(fwidth(level).max(.0001))).oneMinus()
   const distance=positionWorld.xz.length()
-  const tone=vec3(.158,.166,.171).mul(grain.r.sub(.5).mul(.22).add(wide.sub(.5).mul(.3)).add(1)).mul(line.mul(.17).mul(smoothstep(6,13,distance).oneMinus()).add(1))
-  const damp=water===undefined?float(0):smoothstep(-.02,.13,positionWorld.y.sub(water)).oneMinus()
-  const contacts=contactMap(objects,16)
+  const finish=grain.r.sub(.5).mul(.16).add(wide.sub(.5).mul(.19)).add(1)
+  const falloff=smoothstep(4,13,distance).oneMinus()
+  const tone=vec3(.048,.052,.059).mul(finish).mul(line.mul(.15).mul(falloff).add(1)).mul(falloff.mul(.46).add(.54))
+  const damp=water===undefined||variant==='potholes'?float(0):smoothstep(-.02,.13,positionWorld.y.sub(water)).oneMinus()
+  const contacts=contactMap(objects,16,.47)
   const shade=texture(contacts,positionWorld.xz.div(16).add(.5)).r
-  mat.colorNode=tone.mul(damp.mul(-.5).add(1)).mul(shade.mul(.72).add(.28))
-  mat.aoNode=shade.mul(.56).add(.44)
+  // A soft contact still needs to read in bright, direct light. The
+  // footprint darkens the floor without a second light or screen pass.
+  const contact=shade.mul(shade)
+  mat.colorNode=tone.mul(damp.mul(-.5).add(1)).mul(contact.mul(.93).add(.07))
+  mat.aoNode=contact.mul(.69).add(.31)
   mat.addEventListener('dispose',()=>contacts.dispose())
-  mat.roughnessNode=mix(float(.96),float(coast?.94:.4),damp)
+  mat.roughnessNode=mix(float(.96),float(coast?.94:.57),damp)
   // The floor dissolves into the horizon instead of ending at an edge.
   mat.transparent=true
-  mat.opacityNode=smoothstep(10.5,14.6,distance).oneMinus()
+  mat.opacityNode=smoothstep(8.7,14.6,distance).oneMinus()
   const floor=new T.Mesh(geo,mat)
   floor.receiveShadow=true;floor.name='Cabinet floor'
-  group.add(floor,studySky())
+  group.add(floor,studySky(true,coast))
   if(kind==='arch'||kind==='landform'){
     const {colliders,contactFootprints,material}=objects.find(o=>o.id===variant)
     group.userData[kind]={units:'m',seed:plan.seed,lod:plan.lod,formation:plan.formations[0],material,colliders,contactFootprints}
@@ -253,6 +265,26 @@ export function cabinetStage(plan,{kind,variant},weather,result,camera) {
     sea.material.opacityNode=sea.material.opacityNode.mul(smoothstep(10,19,distance).oneMinus())
     group.userData.phase=sea.userData.phase
     group.add(sea)
+  }else if(variant==='potholes'){
+    camera.layers.enable(1)
+    for(const cell of cells){
+      const rock=cell.ranges.find(r=>r.id===variant)
+      if(!rock)continue
+      const pool=basins(cell,rock,water)
+      cell.waterDistance=pool.distances
+      if(!pool.count)continue
+      const geo=new T.BufferGeometry()
+      geo.setAttribute('position',new T.Float32BufferAttribute(pool.positions,3))
+      geo.setAttribute('flow',new T.Float32BufferAttribute(pool.flow,2))
+      geo.setIndex(pool.indices)
+      const surface=streamSurface(geo,camera,water)
+      surface.name='Meltwater pools'
+      surface.userData.pools=pool.count
+      surface.renderOrder=2
+      floor.layers.set(1)
+      group.userData.phase=surface.userData.phase
+      group.add(surface,reflectedBank(cell,true))
+    }
   }else if(water!==undefined) {
     const sea=new T.MeshBasicNodeMaterial({transparent:true,depthWrite:false,fog:false})
     const ripple=texture(weather,positionWorld.xz.mul(vec2(.19,.43))).xy.sub(.5).add(texture(weather,positionWorld.zx.mul(vec2(.57,.31))).xy.sub(.5).mul(.6))
@@ -274,7 +306,7 @@ export function cabinetStage(plan,{kind,variant},weather,result,camera) {
   for(let k=0;k<pole.attributes.position.count;k++)c.push(1,1,1)
   pole.setAttribute('color',new T.Float32BufferAttribute(c,3))
   const bands=new T.MeshStandardNodeMaterial({roughness:.6})
-  const [x,z]={landform:[formations[kind].forms[variant][0]*.57,1.05],arch:variant==='bridge'?[6.96,2.73]:variant==='seaArch'?[-6.99,2.17]:[-6.32,2.93],basalt:[4.75,1.55],concretion:[3.05,-1.4],hoodoo:[4.3,1.5],tsingy:[4.95,1],tufa:variant==='pillar'?[2.88,.5]:[2.9,-.9]}[kind]
+  const [x,z]={landform:[formations[kind].forms[variant][0]*.57,variant==='potholes'?3.19:1.05],arch:variant==='bridge'?[6.96,2.73]:variant==='seaArch'?[-6.99,2.17]:[-6.32,2.93],basalt:[4.75,1.55],concretion:[3.05,-1.4],hoodoo:[4.3,1.5],tsingy:[4.95,1],tufa:variant==='pillar'?[2.88,.5]:[2.9,-.9]}[kind]
   const y=heightAt(g,x,z)
   bands.colorNode=mix(vec3(.72,.7,.65),vec3(.52,.05,.025),positionWorld.y.sub(y).div(.4).fract().step(.5))
   const staff=new T.Mesh(pole,bands)

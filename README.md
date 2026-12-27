@@ -14,6 +14,7 @@
 
 <p align="center">
   <a href="https://maxliebscher.github.io/GeoloJS/GeoloJS-Launch.mp4"><strong>Launch trailer · 31 seconds · Sound on</strong></a><br>
+  <a href="https://maxliebscher.github.io/GeoloJS/?tour">World tour</a> ·
   <a href="#cabinet-of-curiosities">Gallery</a> ·
   <a href="#gorges-and-rockfall">Gorges</a> ·
   <a href="#landforms">Landforms</a> ·
@@ -25,6 +26,8 @@
   <a href="THIRD_PARTY.md">Sources</a> ·
   <a href="LICENSE">MIT</a>
 </p>
+
+**[Take a geological world tour](https://maxliebscher.github.io/GeoloJS/?tour).** Travel from the sandstone gorges of Saxony to the lava flows of Iceland and the limestone pinnacles of Madagascar. Each of the 14 stops is a procedural study inspired by a real place. Touch the scene to pause. Choose **Explore** to keep that view and change the rock.
 
 **[Follow the gorge](https://maxliebscher.github.io/GeoloJS/?view=gorge).** Walk beneath a wedged boulder, then compare the wall **Before** and **After** a rockfall. The missing stone lies in the streambed, down to the last fracture vertex.
 
@@ -40,7 +43,7 @@ GeoloJS builds rock formations, loose stones and gravel from a seed and a handfu
 
 ## Cabinet of curiosities
 
-Every picture opens a live scene. **Random** (or **R**) picks a different example and generates a new seed. **Vary scene** keeps your settings and generates the next variation. Back returns to the previous result. Use **← →** to step through the 56 examples. On a phone, swipe across **Browse**. Open **Browse** to pick a picture or **Play highlights** to let the scenes advance. Scroll over a menu to change just that setting.
+Every picture opens a live scene. **Random** (or **R**) picks a different example and generates a new seed. **Vary scene** keeps your settings and generates the next variation. Back returns to the previous result. Use **← →** to step through the 58 examples. On a phone, swipe across **Browse**. Open **Browse** to pick a picture or start the **World tour**. Scroll over a menu to change just that setting.
 
 In **Formations**, select a family again to cycle through its shapes. Drag the slider to change the rock. **Download 3D** saves the rocks as a GLB file.
 
@@ -52,13 +55,13 @@ Use your browser’s Back button to undo a choice. **Help → Copy scene link** 
 
 <p align="center">
   <a href="https://maxliebscher.github.io/GeoloJS/?view=gorge"><img src="docs/media/gorge-saxony.webp" width="100%" alt="A fresh break above fallen Elbe sandstone in a wooded ravine"></a>
-  <a href="https://maxliebscher.github.io/GeoloJS/?view=gorge&amp;gorge=alpine"><img src="docs/media/gorge-alpine.webp" width="49%" alt="A blue-green Alpine river narrows between inclined beds of limestone"></a>
-  <a href="https://maxliebscher.github.io/GeoloJS/?view=gorge&amp;gorge=slot"><img src="docs/media/gorge-slot.webp" width="49%" alt="The dry floor of a winding slot canyon in red sandstone"></a>
+  <a href="https://maxliebscher.github.io/GeoloJS/?view=gorge&amp;gorge=alpine&amp;walk=42"><img src="docs/media/gorge-alpine.webp" width="49%" alt="A blue-green Alpine river narrows between inclined beds of limestone"></a>
+  <a href="https://maxliebscher.github.io/GeoloJS/?view=gorge&amp;gorge=slot&amp;walk=37.6"><img src="docs/media/gorge-slot.webp" width="49%" alt="The dry floor of a winding slot canyon in red sandstone"></a>
 </p>
 
-Drag to look around. Scroll, press **W** or **S**, or use the **Walk** slider. **Next stop** jumps between viewpoints. The play button starts a guided walk. Choose **Before** to restore the intact ledge and **After** to release the block. Press **After** again to replay it. Try the [wedged stone](https://maxliebscher.github.io/GeoloJS/?view=gorge&walk=25) or the [weathering hollows](https://maxliebscher.github.io/GeoloJS/?view=gorge&walk=83).
+The gallery opens at the bend in each picture. **Reset** takes you to the start. Drag to look around. Scroll, press **W** or **S**, or use the **Walk** slider. **Next stop** jumps between viewpoints. The play button starts a guided walk. Choose **Before** to restore the intact ledge and **After** to release the block. Press **After** again to replay it. Try the [wedged stone](https://maxliebscher.github.io/GeoloJS/?view=gorge&walk=25) or the [weathering hollows](https://maxliebscher.github.io/GeoloJS/?view=gorge&walk=83).
 
-The [gorge generator](docs/guide.md#gorges-and-rockfall) follows a line of metre-scale station cuts. It returns closed rock bodies, an open bed, contact points and the matching faces of each fall. Stream sections independently and mix detail levels at a shared cut. **Download 3D** includes the closed walls, debris, channel and station plan.
+The [gorge generator](docs/guide.md#gorges-and-rockfall) follows a line of metre-scale station cuts. It returns closed rock bodies, an open bed, contact points and the matching faces of each fall. Stream sections independently and mix detail levels at a shared cut. [Cast a ray](docs/guide.md#testing-clearance) to find the floor or test headroom under a boulder. **Download 3D** includes the closed walls, debris, channel and station plan.
 
 ### Landforms
 
@@ -77,7 +80,14 @@ Follow the pale band through the [folded beds](https://maxliebscher.github.io/Ge
   <a href="https://maxliebscher.github.io/GeoloJS/?kind=landform&amp;variant=seaStack"><img src="docs/media/landform-seaStack.webp" width="49%" alt="A sea stack and a chain of low rocks at the waterline"></a>
 </p>
 
-Select **Landforms** again to move through all seven examples. Try changing **Debris** on the scree fan and **Waves** on the sea stack. All three detail levels share a summit. The [guide](docs/guide.md#landforms) shows the placement and collision data.
+<p>
+  <a href="https://maxliebscher.github.io/GeoloJS/?kind=landform&amp;variant=rocheMoutonnee"><img src="docs/media/landform-rocheMoutonnee.webp" width="49%" alt="Glacial grooves lead up a gentle granite slope to a broken edge"></a>
+  <a href="https://maxliebscher.github.io/GeoloJS/?kind=landform&amp;variant=potholes"><img src="docs/media/landform-potholes.webp" width="49%" alt="Deep cylindrical pools in a basalt bench"></a>
+</p>
+
+In [ice-carved granite](https://maxliebscher.github.io/GeoloJS/?kind=landform&variant=rocheMoutonnee), follow the grooves uphill. Turn the rock around and increase **Plucking** to open the steps on its steep face. In [glacial potholes](https://maxliebscher.github.io/GeoloJS/?kind=landform&variant=potholes), change **Scour** to see separate basins join.
+
+Select **Landforms** again to move through all nine examples. Try changing **Debris** on the scree fan and **Waves** on the sea stack. All three detail levels share a summit. The [guide](docs/guide.md#landforms) shows the placement and collision data.
 
 ### Natural arches
 
@@ -214,7 +224,7 @@ The [guide](docs/guide.md) covers every option, from process values and fracture
 
 Use Node.js 24 and run `npm ci` followed by `npm run dev`. Open [the local demo](http://127.0.0.1:8796/). Drag to rotate and scroll or pinch to zoom. **Reset** recenters the camera and **Tour** starts a short camera move. The example pauses when idle and caps motion at 60 fps. Use `?gl` to force WebGL 2, `?raw` for rock vertex colors or `?synthetic` to omit both optional scans. Start on a [shelf](https://maxliebscher.github.io/GeoloJS/?form=shelf), [cut pillar](https://maxliebscher.github.io/GeoloJS/?form=pillar&view=cut), [specimen group](https://maxliebscher.github.io/GeoloJS/?view=stones) or [measured field edge](https://maxliebscher.github.io/GeoloJS/?view=field). The parameters `rock`, `seed`, `lod` and `slope` also accept the values used by the example.
 
-To install your own build, run `npm pack` here, then install the resulting tarball in the consuming project with `npm install /path/to/geolojs-0.9.0.tgz`. Install `three@0.185.0` for the adapters. The core imports no renderer and has no clock, camera, editor, network requests or animation loop.
+To install your own build, run `npm pack` here, then install the resulting tarball in the consuming project with `npm install /path/to/geolojs-0.10.0.tgz`. Install `three@0.185.0` for the adapters. The core imports no renderer and has no clock, camera, editor, network requests or animation loop.
 
 Run `npm run film` to render the original 31-second launch trailer from the demo. It needs ffmpeg.
 

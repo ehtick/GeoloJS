@@ -28,6 +28,7 @@ const tiers=['near','mid','far']
 import {batch} from './batch.js'
 export {batch}
 export {gorge} from './gorge.js'
+export {createGorgeQuery} from './gorge-query.js'
 export {gorgeMorph,gorgeAnchors} from './gorge-morph.js'
 
 export function compile(input={}) {

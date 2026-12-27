@@ -8,6 +8,10 @@ The demo shows a matching reference image during the first load when one is avai
 
 The demo keeps each choice in the address bar. **Help → Copy scene link** captures the scene, variation, surface, detail, slider positions and other selections. Browser Back and Forward revisit earlier choices. The camera starts at its default angle when you reopen a link. **High**, **Mid** and **Low detail** select the `near`, `mid` and `far` meshes at the same camera distance. **Light mesh** uses the `game` profile, while **Full mesh** uses `full`.
 
+**Browse → World tour** visits 14 studies. The [direct link](https://maxliebscher.github.io/GeoloJS/?tour) starts at the first one. Each stop waits for its materials to finish loading. Use **← →** to skip, **Space** with the scene focused to pause or resume, and **Explore** or **Esc** to leave the controls on the current study. With reduced motion enabled, the tour starts paused and each stop uses a fixed view. Links copied after the tour open that study directly.
+
+When the scene has focus, use **Shift + arrows** to look around. Press **+** and **−** to zoom or **W** and **S** to move through a gorge. The controls also work with a mouse or touch.
+
 Choose **Shape** in **Cliff & creek**, **Cross-section**, **Individual stones** or **Field edge** to load a rock with its natural appearance. Use **Surface** to compare finishes on the same shape. Picking a rock again restores its own surface. A link such as `?surface=gneiss&view=stones` selects a suggested host. Add `&rock=limestone` to choose another. The host still determines fracture, bedding, collision, placement and the underlying vertex colors.
 
 ```js
@@ -71,8 +75,10 @@ const blade = formation({ kind: 'tsingy', form: 'blade', lod: 'near' })
 | `landform` / limestone | `talus` | `erosion` | 28,040 / 12,710 / 6,044 |
 | `landform` / karst | `pavement` | `erosion` | 32,184 / 14,000 / 3,880 |
 | `landform` / badland | `mesa` | `erosion` | 15,040 / 6,912 / 3,200 |
+| `landform` / granite | `rocheMoutonnee` | `erosion` | 15,168 / 4,192 / 1,168 |
+| `landform` / basalt | `potholes` | `erosion` | 21,376 / 5,824 / 1,600 |
 | `landform` / basalt | `seaStack` | `erosion` | 21,760 / 11,880 / 6,160 |
-| `basalt` / basalt | `organ` | `cooling` | 27,852 / 13,368 / 6,812 |
+| `basalt` / basalt | `organ` | `cooling` | 28,328 / 12,352 / 6,668 |
 | | `rosette` | | 25,118 / 7,484 / 3,816 |
 | | `causeway` | | 28,684 / 7,818 / 4,340 |
 | `concretion` / concretion | `whole` | `shrinkage` | 4,620 / 2,200 / 660 |
@@ -84,15 +90,16 @@ const blade = formation({ kind: 'tsingy', form: 'blade', lod: 'near' })
 | | `mushroom` | | 4,200 / 1,584 / 320 |
 | `tsingy` / karst | `corridor` | `rain` | 16,848 / 5,616 / 1,152 |
 | | `maze` | | 14,400 / 4,800 / 992 |
-| | `blade` | | 648 / 216 / 192 |
+| | `blade` | | 648 / 216 / 88 |
 | `tufa` / tufa | `lump` | `porosity` | 5,120 / 1,280 / 320 |
 | | `pillar` | | 5,120 / 1,280 / 320 |
 | | `ledge` | | 5,120 / 1,280 / 320 |
 
-The counts are for seed 42. Fast cooling makes more and slimmer columns and can double the basalt counts. Rebuild cached formations and granite outcrops when upgrading from the initial 0.5 release. Basalt columns now retain the same break positions and count across tiers, including the upper tier of the organ pipes.
+The counts are for seed 42 and the default process values. Fast cooling makes more and slimmer columns and can double the basalt counts. Rebuild cached formations and granite outcrops when upgrading from the initial 0.5 release. Basalt columns retain the same break positions and count across tiers. In the organ pipes, a closed core binds the overhanging shafts to the lower colonnade. It has its own entry in `parts` and its own ground contact. Pass `formation: 'organ'`, `sourceCoordinates: true` and a weather texture to `stoneMaterial('basalt', options)` for fine partings that follow each shaft.
 
-- A formation is a set of closed bodies in one buffer. `parts` gives the index and vertex range of each column, tower or blade. Parts overlap where rock meets rock. There is no lattice behind these shapes, so edges stay crisp at low counts.
+- A formation is a set of closed bodies in one buffer. `parts` gives the index and vertex range of each column, tower or blade. Parts overlap where rock meets rock. The mesh is generated directly from each shape’s profiles or surface samples.
 - `compile` returns `colliders`, convex prisms with an XZ `footprint`, `bottom` and `top`. An arch has 16 prisms. Other formations have one per part. The prisms leave the tsingy passage free for a body of 0.3 m radius. They enclose undercuts, so use the mesh where a player should stand below a mushroom cap.
+- `contactFootprints` groups ground intersections by body on a fixed formation. A suspended column therefore has a collider but no ground imprint. Keep the two separate arch contacts when stamping the terrain. Use `footprint` for broad-phase checks.
 - `formations` lists the kinds, forms, default sizes and process values. `processOf(kind, form)` names the control. `columnWidth(cooling)` gives the mean column width in metres.
 - Formations stand in the ground by `root` metres, 0.7 by default. Concretions and tufa lie loose and settle like other stones. Set `loose` to choose.
 - Each formation dimension must be positive and at most 32 m. The widest standard size is the 14 m mesa.
@@ -112,6 +119,8 @@ const { peak, contactFootprints, colliders } = site.objects[0]
 
 - `shape.positions` is the deformed rock. For `fold` and `tafoni`, sample the bedding at `shape.rockPositions`. The two sides of the fold share one set of beds. Cavities have a thickness limit, so opposing pockets retain an intact core.
 - The demo labels `erosion` by its effect. It rounds a granite tor, widens grikes on limestone, changes the volume of scree or cuts a deeper wave notch. The values describe artistic stages, with no assumed age in years.
+- In `rocheMoutonnee`, ice moves along local +X. The gentle face carries grooves and the steep face breaks into steps. Increase `erosion` to deepen plucking along the joints. Set `yaw` to align the grooves with your valley.
+- In `potholes`, `erosion` controls the depth and spread of scoured basins. The rock is a single closed bench. [The example](../demo/basins.js) clips water to enclosed depressions at a chosen elevation. Basins that drain to the edge stay empty. The exported mesh contains the rock only.
 - Keep the same seed, ID, size and erosion when changing detail. The highest point is shared across tiers. The scree fan includes the headwall, an apron, larger pieces resting on its triangles and fine chips at closer range. Use `talusFan` separately to scatter material on an existing slope.
 - The broad footprint spans the entire formation. Stamp terrain with `contactFootprints` to leave gaps between the grounded parts. Each collider is a convex prism. For a character crossing a fine slot or the top of a fan, query the triangles. The GLB download includes the formation settings, material, contact hulls and colliders in `extras.geolojs` on the exported group. Water and the scale pole stay in the demo.
 
@@ -149,7 +158,7 @@ In the demo, **Tour** passes through the opening and around the far side. **Down
 The [three study sites](../demo/gorges.js) are invented reaches. The Saxon site takes its scalloped hollows, worn ledges and dark surface crust from observations of Elbe sandstone near Gohrisch. The Alpine site borrows the narrow throat and inclined limestone beds of the [Breitachklamm](https://www.lfu.bayern.de/geologie/bayerns_schoenste_geotope/31/index.htm). The third site is a dry red sandstone wash. No private scan mesh or image is needed to generate them.
 
 ```js
-import { gorge } from 'geolojs'
+import { createGorgeQuery, gorge } from 'geolojs'
 
 const channel = {
   seed: 42, material: 'gohrisch', lod: 'far', scree: 6,
@@ -164,6 +173,12 @@ const cache = new Map()
 const first = gorge(channel, cache)
 const next = gorge({ ...channel, levels: { gap: 'near' } }, cache)
 console.log(next.changed) // ['gap']
+
+const gap = next.sections.find(section => section.id === 'gap')
+const query = createGorgeQuery(gap)
+const roof = query.raycast([0.5, 1.6, -3], [0, 1, 0], 5)
+console.log(roof?.part, roof?.distance) // 'chock', metres to its underside
+
 const windowed = gorge({ ...channel, active: ['gap', 'run'] }, cache)
 console.log(windowed.removed) // ['toe']
 ```
@@ -176,10 +191,18 @@ Each starting station names the outgoing interval. Set `fall` to a side to split
 
 - `section.rock` is one indexed batch of independent, closed solids. The first ranges are the left and right walls. A range uses global vertex indices. Its `start`, `count`, `front` and `visible` are index counts. Render the first `visible` indices of each range if terrain hides the backs and ends. Keep the full buffer for solid queries and free-standing exports.
 - `section.bed` is an open, upward-facing terrain patch. The channel in `section.line` repeats X, Y, Z and nominal half width. Supply your own water, physics and surroundings. A dry site can ignore the water datum.
-- `section.placements` reports the fallen block, wedged stone and loose debris. Supports are triangle contacts, including edge intersections. A null support base means the bed. The fallen panel embeds by 85 mm in the deposit. The wedged block has a left and right bearing with Float32 rounding allowance. Use the actual wall faces for narrow-phase queries.
+- `section.placements` reports the fallen block, wedged stone and loose debris. Supports are triangle contacts, including edge intersections. A null support base means the bed. The fallen panel embeds by 85 mm in the deposit. The solver checks the projected centre of mass against the buried vertices and tries nearby tilts if support is one-sided. On a custom bed where no sampled tilt brackets the centre, it retains the original triangle contact. The wedged block has a left and right bearing with Float32 rounding allowance. Use the actual wall faces for narrow-phase queries.
 - `gorgeAnchors(section)` returns attachment sites for roots or other details on weathered walls. The key and position survive a tier change. Use `vertex` and `normal` from the current tier. Choose sites by their upward normal, moisture and cover. Keep the chosen keys while the wall refines.
 - `section.fracture.pairs` alternates wall and block vertex indices. Look up both in `rock.rockPositions` to reconstruct the shared surface. The block's `positions` hold its resting pose. The source coordinates keep the grain on the displaced block.
-- The four normalized bytes of `masks` encode soil, wetness, fracture and cover. `visibility` and `exposure` separate shaded and fresh surfaces. `geometry(rock)` in `geolojs/three` sets the attributes for `gorgeMaterial(material, options)` in `geolojs/webgpu`. Pass caller-owned repeating weather, fracture and pore maps as needed. Only enable `waterDistance` if you also provide signed distances to your water surface.
+- The four normalized bytes of `masks` encode soil, wetness, fracture and cover. `visibility` and `exposure` separate shaded and fresh surfaces. `geometry(rock)` in `geolojs/three` sets the attributes for `gorgeMaterial(material, options)` in `geolojs/webgpu`. Pass caller-owned repeating weather, fracture and pore maps as needed. For dry sandstone, `laminae: laminaTexture()` adds truncated cross-beds. Reuse this texture and dispose of it with the other maps. Only enable `waterDistance` if you also provide signed distances to your water surface.
+
+### Testing clearance
+
+`createGorgeQuery(section)` indexes the playable rock and bed once. A ray can hit either side of the drawn faces, including the underside of a loose panel or wedged boulder. Closed backs and station caps are excluded. Cast down for the floor, sideways for a wall and up for headroom. There is no dependency on Three.js or a renderer.
+
+`raycast(origin, direction, maxDistance)` takes finite XYZ arrays and a nonzero direction. The optional limit is inclusive and defaults to infinity. A miss returns `null`. A hit gives `{ distance, point, normal, part, triangle }`. The geometric normal follows face winding. Read the three indices at `3 * triangle` in `section.bed.indices` if `part === 'bed'`, or in `section.rock.indices` for any rock range ID. These offsets refer to the full buffer, including the skipped caps.
+
+The query retains the source arrays and builds bounds for contiguous runs of triangles. Keep one per loaded section. Replace it when that section changes tier, moves, or receives edits, and discard it when the section leaves the active set. For a ray crossing a station, take the nearest hit across the adjacent queries. The visual replay and the demo's water, plants and decorative chips do not enter the query.
 
 ### Streaming a bend
 
@@ -205,11 +228,11 @@ For the 12 reaches of the Saxon example at seed 42, a uniform tier gives these b
 
 | Tier | CPU median | Array bytes | Complete triangles | Draws | Exposed rock triangles |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Near | 431.6 ms | 4,423,286 | 148,536 | 24 | 125,448 |
-| Mid | 197.9 ms | 1,983,023 | 65,698 | 24 | 44,754 |
-| Far | 147.3 ms | 1,310,741 | 42,926 | 24 | 23,054 |
+| Near | 403.0 ms | 4,423,286 | 148,536 | 24 | 125,448 |
+| Mid | 173.4 ms | 1,983,023 | 65,698 | 24 | 44,754 |
+| Far | 125.2 ms | 1,310,741 | 42,926 | 24 | 23,054 |
 
-These are synchronous generation times on a shared Windows laptop running Node.js. Alternating one reach between near and mid took a median 22.3 ms in the same run. Use the worker to keep that work off the render thread.
+These are synchronous generation times on a shared i9-11980HK running Node.js 24.20.0. Alternating one reach between near and mid took a median 25.1 ms in the same run. Use the worker to keep that work off the render thread.
 
 The viewer starts with 45,486 exposed rock triangles at high detail. It combines the bed in one batch, culls distant reaches and refines the walls around the camera. Gravel, plants, reflections and water use separate draws.
 
@@ -539,13 +562,13 @@ Run `npm run check` for geometry, worker parity, type checking, production bundl
 
 The benchmark builds 73 stones from six runs, with a 5.84 m access gap. It checks level ground, the sampled slope, the supplied steep variant and an additional reverse-grade stress case. These two slopes add or subtract 0.32 × (z + 6) metres at each measured sample. The test measures 120 Fibonacci-sphere directions per stone, using both the outer support and the first radial surface crossing. The two measures distinguish unchanged extreme points from detail recessed into faces.
 
-One local run of the measured slope on Node.js 24.14.0 gave the following results. Timings depend on the machine and other running workloads.
+One run of the measured slope on an i9-11980HK with Node.js 24.20.0 gave the following results. Timings depend on the machine and other running workloads.
 
 | Tier | CPU median | Triangles | Buffer bytes | Rock draws | Radial p95 vs near |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Near | 48.20 ms | 23,360 | 565,896 | 1 | — |
-| Mid | 19.13 ms | 8,030 | 197,976 | 1 | 0.221 cm |
-| Far | 10.27 ms | 3,066 | 78,840 | 1 | 0.469 cm |
+| Near | 36.64 ms | 23,360 | 565,896 | 1 | — |
+| Mid | 12.38 ms | 8,030 | 197,976 | 1 | 0.221 cm |
+| Far | 6.53 ms | 3,066 | 78,840 | 1 | 0.469 cm |
 
 The field-edge numbers exclude terrain, vegetation, lighting passes and the river scene. The benchmark reports median synchronous CPU time over seven measured builds after warm-up and writes `output/feldrain.json`. The time in the demo includes worker startup and may include texture loading.
 

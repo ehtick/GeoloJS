@@ -1,4 +1,4 @@
-import { gorge, gorgeAnchors, gorgeMorph, type GorgeCache, type GorgeOptions, fractureData, growthSites, soilProfile, compile, Corridor, outcrop, visibleIndices, elbeBed, sandstonePores, formation, formations, processOf, waterDistance, heightAt, slateFace, cliffLine, type CliffLineCache, type CliffLineOptions, type Input, type Patch } from 'geolojs'
+import { createGorgeQuery, type GorgeHit, gorge, gorgeAnchors, gorgeMorph, type GorgeCache, type GorgeOptions, fractureData, growthSites, soilProfile, compile, Corridor, outcrop, visibleIndices, elbeBed, sandstonePores, formation, formations, processOf, waterDistance, heightAt, slateFace, cliffLine, type CliffLineCache, type CliffLineOptions, type Input, type Patch } from 'geolojs'
 import { soilMaterial, mesh,gravelTexture,gravelCoverage,gravelMaps } from 'geolojs/three'
 import { gorgeMaterial, fractureTexture, stoneMaterial, weatherTexture, laminaTexture, sandstonePoreTexture } from 'geolojs/webgpu'
 import { GeologyWorker } from 'geolojs/client'
@@ -31,6 +31,7 @@ if (wall.detached) wall.detached.wallSeam.forEach(i=>wall.positions[i*3])
 new Corridor().update(plan)
 const material=stoneMaterial('sandstone',{map:gravelTexture(result.fines),laminae:laminaTexture(512),formation:'pillar'})
 const packed=gravelTexture(result.fines)
+stoneMaterial('basalt',{formation:'organ',sourceCoordinates:true,weather:weatherTexture()})
 stoneMaterial('granite',{normalRoughness:packed,erosion:{normalHeight:packed}})
 stoneMaterial('granite',{normalMap:packed,roughnessMap:packed,erosion:{heightMap:packed,normalMap:packed}})
 if(plan.terrain)for(const cell of result.cells)mesh({...cell,...visibleIndices(cell,plan.terrain)},material)
@@ -73,6 +74,9 @@ const river:GorgeOptions={material:'gohrisch',stations:[
 ],levels:{first:'far'}}
 const gorgeCache:GorgeCache=new Map()
 const reach=gorge(river,gorgeCache).sections[0]
+const overhang:GorgeHit|null=createGorgeQuery(reach).raycast([0,1.5,3],[0,1,0] as const,8)
+overhang?.normal[1]
+gorgeMaterial('sandstone',{laminae:laminaTexture(128)})
 gorgeAnchors(reach).map(site=>[site.key,site.vertex,site.side])
 reach.rock.ranges.map(r=>r.visible)
 reach.fracture?.pairs.slice()

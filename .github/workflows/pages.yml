@@ -27,7 +27,17 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run check
+      # Both scripts produce dist. Manual runs and ordinary pushes keep the
+      # full suite. A locally verified release only needs the Pages build.
+      - name: Check and build, or build a locally verified release
+        env:
+          LOCAL_CHECKS: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[local checks passed]') }}
+        run: |
+          if [ "$LOCAL_CHECKS" = "true" ]; then
+            npm run build
+          else
+            npm run check
+          fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

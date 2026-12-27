@@ -11,7 +11,7 @@ export const columnWidth=cooling=>.6*(.3/.6)**clamp(cooling)
 
 // One polygonal column following `map(u,v,t)`. Chamfers carry the edge
 // highlight. The wide faces keep flat shading through area weighting.
-function column(shell,poly,{map,from,to,level,steps,joints,detail,shade,phase,dish=0,gap=.009,weather=.5,buried=false}) {
+function column(shell,poly,{map,from,to,level,steps,joints,detail,shade,phase,dish=0,gap=.009,weather=.5,buried=false,interior=false}) {
   const cell=inset(poly,gap)
   if(!cell)return
   const [cx,cy]=centroid(cell)
@@ -26,9 +26,10 @@ function column(shell,poly,{map,from,to,level,steps,joints,detail,shade,phase,di
       corners.push([p.x+(q.x-p.x)*s,p.y+(q.y-p.y)*s])
     }
   }
-  // The far tier drops the least significant corner of a convex cell.
-  // Leave the cap centre inside, including on clipped boundary columns.
-  if(level===2&&n>4) {
+  // A distant shaft drops its least significant corner. A shaft
+  // inside the flow can lose two. Never cut across its cap centre.
+  for(let trim=0;level===2&&trim<(interior?2:1)&&corners.length>4;trim++){
+    const n=corners.length
     let best=-1,loss=Infinity
     for(let k=0;k<n;k++) {
       const [x,y]=corners[(k+n-1)%n],[a,b]=corners[k],[u,v]=corners[(k+1)%n]
@@ -183,25 +184,51 @@ export function basalt({seed,id,level,form,size:[W,H,D],cooling,bend,root}) {
   for(const raw of lower.cells) {
     if(raw.length<4)continue
     const cell=tidyCell(raw,pitch),[u,v]=centroid(cell),edge=outer(raw)
-    const top=level0(u)+.06*(f()-.5)
+    const top=level0(u)+.088*(f()-.5)
     const exposed=ramp(D*.05,D*.42,v),wing=ramp(.68,.98,Math.abs(u)/W*2)
     // A column inside the flow stays covered by its neighbours and the
     // entablature. The second row shows where the front has fallen.
-    if(!edge&&v<D*.02)continue
+    if(!edge&&v<D*.094)continue
     const zone=noise.fbm2(u*.75+9,2,2)*.5+.5
     const s=shade(.75)
     const props={map,level,detail:edge||v>0,shade:s,phase:f()*4,dish:(f()-.55)*.06}
     const steps=level===2?1:2
     if(exposed*(.55+.5*zone)>.36+.3*f()&&wing<.9) {
-      const stump=top*clamp(.07+.38*zone*f()+.12*wing,.04,.7)
-      const hang=top*clamp(.42+.36*f()-.2*wing,.3,.92)
+      // A broken colonnade retreats in clusters. Drums near the outer
+      // margins survive higher, supporting the overlying cooled layer.
+      const ridge=clamp(.44+.59*noise.fbm2(u*.83+2,v*.71,2))
+      const stump=top*clamp(.043+.5*zone*f()**1.41+.14*wing+.28*ridge**1.75,.049,.595)
+      const hang=top*clamp(.372+.43*f()-.16*wing+.16*ridge,.3,.91)
       column(shell,cell,{...props,from:-root,buried:true,to:stump,steps:1,joints:cracks(0,stump,.55)})
       if(exposed<.93||f()<.62)column(shell,cell,{...props,from:Math.max(hang,stump+.25),to:top,steps:Math.max(1,steps-1),joints:cracks(hang,top,1.1)})
     }else {
-      const fall=wing*f()*.72*(.4+.6*exposed)
+      const fall=wing*f()*.41*(.27+.73*exposed)
       column(shell,cell,{...props,from:-root,buried:true,to:top*(1-fall),steps,joints:cracks(0,top,1.15)})
     }
   }
+  // A continuous band of less fractured lava carries the two sets of
+  // columns. Without it a short upper shaft can hang clear of every
+  // neighbour where a row of stumps has fallen away at the outer edge.
+  shell.body(()=>{
+    const rings=[],centres=[],steps=[20,10,5][level]
+    const colour=[.63,.65,.69]
+    for(let i=0;i<=steps;i++){
+      const u=W*.975*(i/steps-.5),q=Math.abs(2*u/W)
+      const wing=ramp(.68,1,q),scar=noise.fbm2(u*1.6,11.7,2)
+      const toe=Math.max(.086*H,level0(u)-.46-.49*wing+.105*scar)
+      const h=Math.max(.17,level0(u)+H*(.092+.048*scar)-.24*wing-toe)
+      const [x,,z]=map(u,0,Math.min(base,toe))
+      const face=.453+.024*scar,foot=(-root-toe)/h
+      const section=[[-.23,foot],[.094,foot],[.12,.025],[face-.067,0],
+        [face,.2],[face,.63],[.21,1],[-.32,.9],[-.445,.5],[-.392,.06],[-.26,.01]]
+      const at=(v,t)=>[x,toe+t*h,z+D*v]
+      rings.push(section.map(([v,t])=>shell.vertex(at(v,t),colour)))
+      if(!i||i===steps)centres.push(at(-.071,.39))
+    }
+    shell.loft(rings)
+    shell.fan(rings[0],shell.vertex(centres[0],colour),false)
+    shell.fan(rings.at(-1),shell.vertex(centres[1],colour),true)
+  })
   // Water entering from above chills the upper tier along many fronts. Its
   // slender columns fan between neighbouring cooling centres.
   const upper=crackNetwork(box(W*.985,D*1.04),Math.max(.25,pitch*.74),r,{relax:1,jitter:.95,open:true})
@@ -213,7 +240,7 @@ export function basalt({seed,id,level,form,size:[W,H,D],cooling,bend,root}) {
     const cell=tidyCell(raw,pitch*.6),[u,v]=centroid(cell),edge=outer(raw)
     // A clipped splinter would stand above its neighbours as a loose blade.
     if(breadth(cell)<pitch*.42)continue
-    const low=level0(u)-.2-.2*f()
+    const low=level0(u)-.18-.38*f()-.46*ramp(.68,1,Math.abs(u)/W*2)
     const q=Math.abs(u)/W*2
     const tall=crown*(.98-.61*q**2.6+.41*noise.fbm2(u*.62,v,3)-.26*ramp(.1*D,.5*D,v)*f())*(1-.36*crowd(u))
     // The local cooling direction belongs to the whole joint. Sampling
@@ -221,14 +248,24 @@ export function basalt({seed,id,level,form,size:[W,H,D],cooling,bend,root}) {
     // where neighbouring columns converge. A small curl survives at the rim.
     const skew=noise.fbm2(u*1.12+9.4,v*1.24,2)
     const upperMap=(a,b,t)=>{
-      const s=t-low,A=(fan(u+.24*(a-u))+.28*skew)*ramp(0,crown*.5,s)
-      const B=.24*(b/D*2)+.32*skew
-      const [x,,z]=map(a,b,Math.min(low,base))
-      return [x+Math.sin(A)*s*.66,low+s*(.74+.26*Math.cos(A)),z+B*s*.55]
+      const s=t-low,A=(fan(u+.24*(a-u))+.49*skew)*ramp(0,crown*.75,s)
+      const B=.11*(b/D*2)+.44*skew
+      // The roots turn inward to meet the solid band, even on a
+      // tapering or heavily simplified column at the edge of the flow.
+      const fused=1-ramp(0,Math.min(.94,crown*.65),s)
+      const [x,,z]=map(a*(1-.028*fused),b*(1-.142*fused),Math.min(low,base))
+      const sweep=Math.sin(A)*s*(.54-.14*q)
+      return [x+sweep,low+s*(.74+.26*Math.cos(A)),z+B*s*.48]
     }
     if(tall<.22)continue
-    column(shell,cell,{map:upperMap,from:low,to:low+tall*(.9+.15*f()),level,steps:level===2?1:2,detail:edge&&v>0,
-      joints:[],shade:shade(.5,-.09),phase:f()*4,dish:(f()-.4)*.07,weather:1,gap:.006})
+    // A cross joint cuts the exposed upper drums at different heights.
+    // Reuse the middle ring of the shaft for one edge of this break.
+    const tip=low+tall*(.9+.15*f()),exposed=edge&&v>0
+    const cleft=low+(tip-low)*clamp(.49+.38*skew+.13*Math.cos(6*u+v),.22,.81)
+    const broken=exposed&&level===0&&Math.min(tip-cleft,cleft-low)>.12
+    const interior=!edge&&Math.abs(v)<D*.26
+    column(shell,cell,{map:upperMap,from:low,to:tip,level,interior,steps:level===2||broken||interior?1:2,detail:exposed,
+      joints:broken?[cleft]:[],shade:shade(.5,-.09),phase:f()*4,dish:(f()-.4)*.07,weather:1,gap:.006})
   }
   return shell
 }

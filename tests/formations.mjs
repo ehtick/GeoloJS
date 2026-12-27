@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
+import {Box3,Ray,Vector3} from 'three'
 import {formation,formations,processOf,compile,auditMesh,columnWidth,piece} from '../src/index.js'
 import {geometry} from '../src/three.js'
+import {basins} from '../demo/basins.js'
 
 const tiers=['near','mid','far']
 const forms=Object.entries(formations).flatMap(([kind,t])=>Object.keys(t.forms).map(form=>[kind,form]))
 const closed=a=>a.boundaryEdges+a.windingConflicts+a.degenerateTriangles===0&&a.signedVolume>0
 
 test('every form is closed, bounded and lighter at distance',()=>{
-  assert.equal(forms.length,26)
+  assert.equal(forms.length,28)
   for(const [kind,form] of forms) {
     let last=Infinity,box
     for(const lod of tiers) {
@@ -97,6 +99,49 @@ test('basalt keeps every column and break plane when switching detail',()=>{
   }
 })
 
+// AABB overlap alone misses short upper shafts ending just clear of
+// the cliff. Check real edge/triangle contacts, including through the
+// interior of the lava, all the way down to the ground.
+function attachedParts({positions,indices,parts}) {
+  const vertices=Array.from({length:positions.length/3},(_,i)=>new Vector3().fromArray(positions,i*3))
+  const bodies=parts.map(({vertex,vertices:n,start,count})=>{
+    const box=new Box3().setFromPoints(vertices.slice(vertex,vertex+n)),faces=[]
+    for(let i=start;i<start+count;i+=3)faces.push([0,1,2].map(j=>vertices[indices[i+j]]))
+    return {box,faces}
+  })
+  const hit=new Vector3(),ray=new Ray()
+  function enters(a,b){
+    for(const t of a.faces)for(let k=0;k<3;k++){
+      ray.origin.copy(t[k])
+      ray.direction.subVectors(t[(k+1)%3],t[k])
+      const length=ray.direction.length()
+      ray.direction.normalize()
+      if(!ray.intersectsBox(b.box))continue
+      for(const f of b.faces)if(ray.intersectTriangle(...f,false,hit)&&ray.origin.distanceTo(hit)<=length+1e-7)return true
+    }
+    // A small body can also be fully contained in a larger one.
+    ray.origin.copy(a.faces[0][0])
+    if(!b.box.containsPoint(ray.origin))return false
+    ray.direction.set(1,.421,.1225).normalize()
+    return b.faces.filter(f=>ray.intersectTriangle(...f,false,hit)).length%2===1
+  }
+  const attached=new Set(bodies.filter(p=>p.box.min.y<=0))
+  for(const a of attached)for(const b of bodies){
+    if(!attached.has(b)&&a.box.intersectsBox(b.box)&&(enters(a,b)||enters(b,a)))attached.add(b)
+  }
+  return attached.size
+}
+
+test('the basalt core carries the short hanging drums at both cooling extremes',()=>{
+  for(const lod of tiers)for(const plan of [
+    {seed:5249,cooling:0,size:[5,3,2]},
+    {seed:42,cooling:1,id:'organ'}
+  ]){
+    const rock=formation({kind:'basalt',form:'organ',...plan,lod})
+    assert.equal(attachedParts(rock),rock.parts.length,`Disconnected basalt at ${plan.seed} ${lod}`)
+  }
+})
+
 test('fast cooling makes slimmer and more columns',()=>{
   assert.ok(columnWidth(0)>columnWidth(.5)&&columnWidth(.5)>columnWidth(1))
   const count=cooling=>formation({form:'causeway',lod:'far',cooling}).parts.length
@@ -107,6 +152,7 @@ test('the corridor keeps a passage through its colliders',()=>{
   for(const seed of [42,73,937]) {
     const {objects:[rock]}=compile({seed,formations:[{kind:'tsingy',form:'corridor',id:'gorge',rain:.6}]})
     assert.equal(rock.colliders.length,formation({kind:'tsingy',form:'corridor',id:'gorge',seed,rain:.6}).parts.length)
+    assert.ok(rock.contactFootprints.length>1)
     const inside=(poly,x,z)=>{
       let sign=0
       for(let k=0;k<poly.length;k++) {
@@ -149,6 +195,8 @@ test('formations compile with colliders, contacts and one draw per rock',()=>{
   const [organ,ball,drum]=result.objects
   assert.ok(organ.colliders.length>20&&ball.colliders.length===1)
   assert.ok(ball.supports.length&&drum.supports.length&&organ.supports.length)
+  assert.ok(organ.contactFootprints.length>4&&organ.contactFootprints.length<organ.colliders.length,
+    'only columns intersecting the ground leave an imprint')
   for(const c of organ.colliders) {
     assert.ok(c.top>c.bottom&&c.footprint.length>2)
     for(const [x,z] of c.footprint)assert.ok(x>=organ.collision.min[0]-1e-6&&x<=organ.collision.max[0]+1e-6&&z>=organ.collision.min[2]-1e-6&&z<=organ.collision.max[2]+1e-6)
@@ -182,5 +230,80 @@ test('drums are closed and centred',()=>{
     let min=Infinity,max=-Infinity
     for(let k=0;k<raw.positions.length;k+=3){min=Math.min(min,raw.positions[k]);max=Math.max(max,raw.positions[k])}
     assert.ok(Math.abs(min+max)<1e-5)
+  }
+})
+
+test('a dry limestone blade still gets cheaper at distance',()=>{
+  const cost=lod=>formation({kind:'tsingy',form:'blade',rain:0,lod}).triangles
+  assert.ok(cost('far')<cost('mid'))
+})
+
+test('a limestone ridge retains its summit and has no vertical spikes across its crown',()=>{
+  for(const form of ['corridor','maze','blade'])for(const seed of [1,42,81]){
+    let peak
+    for(const lod of tiers){
+      const shape=formation({kind:'tsingy',form,seed,lod})
+      peak??=shape.peak
+      assert.deepEqual(shape.peak,peak)
+      const {positions:p,indices:i}=shape
+      for(const {start,count} of shape.parts){
+        const top=i[start+count-3]*3
+        for(let j=start+count-3;i[j]===top/3&&j>=start;j-=3){
+          const rim=3*i[j+1]
+          assert.ok(Math.abs(p[top+1]-p[rim+1])<.04+2.55*Math.hypot(p[top]-p[rim],p[top+2]-p[rim+2]))
+        }
+      }
+    }
+  }
+})
+
+test('ice-carved benches preserve the exposed surface and slope across detail levels',()=>{
+  for(const [form,width,depth] of [['rocheMoutonnee',24,16],['potholes',28,20]]){
+    const terrain={origin:[-8,-8],step:[16,16],rows:[[.21,.34],[.11,.3]]}
+    const {cells,objects}=compile({formations:[{kind:'landform',id:form,form,yaw:.18}],terrain,lod:'mid'})
+    assert.equal(cells.length,1)
+    assert.equal(objects[0].material,form==='potholes'?'basalt':'granite')
+    assert.ok(objects[0].supports.length>2)
+    for(const [seed,erosion]of [[42,.64],[18,1],[403669,1],[212,0]]){
+      const samples=[]
+      for(const [level,lod] of tiers.entries()){
+        const {positions:p,indices:i}=formation({kind:'landform',id:form,form,lod,seed,erosion})
+        const stride=4>>level,nx=width*stride,nz=depth*stride
+        for(let l=0;l<6*nx*nz;l+=3){
+          const a=i[l]*3,b=i[l+1]*3,c=i[l+2]*3
+          assert.ok((p[b+2]-p[a+2])*(p[c]-p[a])>(p[b]-p[a])*(p[c+2]-p[a+2]),form+' folded top')
+        }
+        const coarse=[]
+        for(let row=0;row<=nz;row+=stride)for(let k=0;k<=nx;k+=stride){
+          const at=3*(row*(nx+1)+k)
+          coarse.push(...p.subarray(at,at+3))
+        }
+        if(samples.length)assert.deepEqual(coarse,samples)
+        else samples.push(...coarse)
+        if(form==='rocheMoutonnee'){
+          const row=3*(nz/2)*(nx+1)
+          assert.ok(p[row+3*nx/2+1]>p[row+3*nx/4+1],'the lee descends beyond the summit')
+        }
+      }
+    }
+  }
+})
+
+test('meltwater only fills enclosed pockets in the selected bench',()=>{
+  const level=1.27
+  for(const lod of tiers){
+    const plan={kind:'landform',id:'potholes',form:'potholes'}
+    const make=erosion=>compile({lod,formations:[{...plan,erosion}],pieces:[{id:'separate',rock:'basalt',x:7}]}).cells[0]
+    const dry=make(0),wet=make(.64)
+    assert.equal(basins(dry,dry.ranges[0],level).count,0)
+    const raw=wet.positions.slice(),pool=basins(wet,wet.ranges[0],level)
+    assert.deepEqual(wet.positions,raw)
+    assert.ok(pool.count>=2&&pool.count<=7)
+    assert.ok(pool.indices.length>0&&pool.indices.every(i=>i>=0&&i<pool.positions.length/3))
+    assert.ok(pool.distances.slice(wet.ranges[1].vertex).every(v=>v===1))
+    for(let i=0;i<pool.positions.length;i+=3){
+      assert.equal(pool.positions[i+1],level)
+      assert.ok(pool.flow[i/3*2+1]>=0)
+    }
   }
 })

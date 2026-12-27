@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {auditMesh,gorge} from '../src/index.js'
+import {hull} from '../src/contact.js'
+import {auditMesh,gorge,heightAt} from '../src/index.js'
 import {gorgePlan} from '../demo/gorges.js'
 
 const options=()=>({seed:42,material:'gohrisch',lod:'far',scree:2,stations:[
@@ -246,5 +247,47 @@ test('fracture rims, opposing walls, chocks and loose debris stay separate in th
   for(const [gorgeName,seed] of [['saxony',42],['saxony',43],['saxony',48],['saxony',49],['alpine',13],['slot',42]]){
     const plan=gorgePlan({gorge:gorgeName,seed,lod:'far'})
     for(const s of gorge({...plan,active:['reach-1','reach-3','reach-5']}).sections)clearFaces(s.rock)
+  }
+})
+
+test('a skewed upper corner cannot pierce its own slab or the opposite landing shoulder',()=>{
+  for(const [name,seed] of [['saxony',70603],['saxony',494095],['saxony',776423],
+    ['slot',776423],['alpine',48],['alpine',70603],['alpine',247058],['alpine',635259],['alpine',925779]]){
+    const plan=gorgePlan({gorge:name,seed,lod:'far'})
+    const [section]=gorge({...plan,active:['reach-5']}).sections
+    clearFaces(section.rock)
+    checkLanding(section)
+  }
+})
+
+test('the buried contact polygon supports the volume centre on sloping banks',()=>{
+  for(const [name,seed,reach] of [
+    ['saxony',1588116,1],['saxony',952699,1],['saxony',888990,1],['alpine',70603,5],['alpine',1199915,1]
+  ]){
+    const plan=gorgePlan({gorge:name,seed,lod:'far'})
+    const [s]=gorge({...plan,active:['reach-'+reach]}).sections
+    checkLanding(s)
+    clearFaces(s.rock)
+    const {indices,positions:p}=s.rock,r=range(s.rock,'fall')
+    // Independently integrate the signed vertical prisms under the faces.
+    let x=0,z=0,volume=0
+    for(let i=r.start;i<r.start+r.count;i+=3){
+      const [[a,b,c],[d,e,f],[g,h,k]]=[0,1,2].map(j=>point(p,indices[i+j]))
+      const face=(d-a)*(k-c)-(g-a)*(f-c)
+      volume+=4*face*(b+e+h)
+      x+=face*((a+d+g)*(b+e+h)+a*b+d*e+g*h)
+      z+=face*((c+f+k)*(b+e+h)+c*b+f*e+k*h)
+    }
+    const contacts=[]
+    for(let i=r.vertex;i<r.vertex+r.vertices;i++){
+      const [u,v,w]=point(p,i)
+      if(v<=heightAt(s.bed,u,w))contacts.push([u,w])
+    }
+    const polygon=hull(contacts)
+    assert.ok(polygon.length>=3)
+    for(const [i,[u,v]] of polygon.entries()){
+      const [a,b]=polygon[(i+1)%polygon.length]
+      assert.ok((a-u)*(z/volume-v)>(b-v)*(x/volume-u),`Unsupported centre in ${name} ${seed}`)
+    }
   }
 })

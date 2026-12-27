@@ -1,6 +1,7 @@
 import * as T from 'three/webgpu'
 import {attribute,mix,positionWorld,smoothstep,texture,vec3} from 'three/tsl'
 import {stream} from '../src/geology.js'
+import {heightAt} from '../src/contact.js'
 import {growthSites} from '../src/growth-sites.js'
 import {gorgeAnchors} from '../src/gorge-morph.js'
 import {createRockNoise} from '../src/landscaping-field.js'
@@ -251,7 +252,7 @@ export function bankGrowth(wall,ground){
   return finish()
 }
 
-export function gorgeGrowth(sections,{seed,lod,material},grade){
+export function gorgeGrowth(sections,{seed,lod,material},grade,rootShadows=[]){
   if(material==='sandstone')return null
   const alpine=material==='limestone'
   const {patch,scale,tuft,roots,finish,count}=groundCover(seed,'gate',lod,true)
@@ -278,6 +279,20 @@ export function gorgeGrowth(sections,{seed,lod,material},grade){
         const type=high?1:random()<(ground?.62:.6)?2:random()<.43?3:1
         const size=(type===2?.21:.082)+random()**1.6*(type===2?.57:.27)
         tuft(s,random,size*(ground?1.06:.92),type,.05)
+        if(ground){
+          rootShadows.push([x,z,.34*size+.041])
+          // Low sedges fill out a clump at its actual root. Keep the
+          // secondary growth off the swimming channel and fallen slab.
+          if(lod!=='far'&&random()<(type===2?.8:.33)){
+            const a=random()*6.28,dist=.057+.21*random()
+            const X=x+Math.sin(a)*dist,Z=z+Math.cos(a)*dist,Y=heightAt(bed,X,Z)
+            if(Number.isFinite(Y)&&Y-grade*(Z-2)>.061&&Math.abs(Y-y)<.12&&
+              !(fall&&X>fall.min[0]&&X<fall.max[0]&&Z>fall.min[2]&&Z<fall.max[2])){
+              tuft({x:X,y:Y,z:Z,normal:s.normal},random,.075+.25*size,random()<.58?1:3)
+              rootShadows.push([X,Z,.083])
+            }
+          }
+        }
         if(!ground&&!high&&random()<.12)roots(x,y,z,random)
       }
     }

@@ -1,5 +1,5 @@
 import * as T from 'three/webgpu'
-import {attribute,positionWorld,normalWorldGeometry,cameraViewMatrix,texture,vec2,vec3,smoothstep,mix,uniform} from 'three/tsl'
+import {attribute,positionWorld,positionWorldDirection,normalWorldGeometry,cameraViewMatrix,texture,vec2,vec3,smoothstep,mix,uniform} from 'three/tsl'
 import {GeologyWorker} from '../src/client.js'
 import {batch,gorgeMorph} from '../src/index.js'
 import {geometry,mesh} from '../src/three.js'
@@ -32,23 +32,48 @@ export function prepareGorge(state,token) {
   return gorgeWorker.gorge(levels(plan,index),token).then(raw=>raw&&{raw,plan,index,token})
 }
 
-function bedMaterial(weather,aggregate,dry,ao,impact) {
+function bedMaterial(weather,aggregate,dry,ao,impact,grade) {
   const mat=new T.MeshStandardNodeMaterial({roughness:.93})
   const base=attribute('color','vec3'),p=positionWorld.xz
   const large=texture(weather,p.mul(.35)),grain=texture(weather,p.mul(2.84))
-  const uv=p.div(aggregate.map.userData.metresPerTile).add(large.rg.sub(.5).mul(.048))
+  const uv=p.div(aggregate.map.userData.metresPerTile*(dry?1.32:1.55)).add(large.rg.sub(.5).mul(.048))
   const pebbles=texture(aggregate.map,uv)
   const slopes=texture(aggregate.normalMap,uv).rg.mul(2).sub(1)
-  const cover=smoothstep(.33,.664,grain.g.mul(.32).add(large.r.mul(.68)))
-  const textureLight=pebbles.r.mul(dry?3.4:5.7).add(.124).clamp(.24,1.94)
+  const textureLight=pebbles.r.mul(dry?3.68:grade>.01?2.91:6.43).add(.063).clamp(.18,1.88)
   const contact=texture(ao,p.div(vec2(24,80)).add(vec2(.5,.7)))
   const shade=mix(contact.r,contact.g,impact)
   const weathering=grain.b.mul(.53).add(large.g.mul(.47))
-  const film=mix(vec3(.48,.54,.39),vec3(1.27,1.08,.96),smoothstep(.24,.69,weathering))
-  mat.colorNode=base.mul(mix(grain.r.mul(1.38).add(.37),textureLight,cover.mul(.7).add(.3)))
-    .mul(shade.mul(.91).add(.09)).mul(dry?vec3(.92,.9,.81):film)
+  const grit=texture(weather,p.mul(7.7).add(large.rg.mul(.43)))
+  const height=positionWorld.y.sub(p.y.sub(2).mul(grade))
+  const shore=smoothstep(-.075,.129,height.add(grain.g.sub(.5).mul(.138)))
+  const pocket=grain.g.mul(.29).add(large.r.mul(.52)).add(grit.b.mul(.19))
+  const cover=smoothstep(.356,.626,pocket.add(shade.oneMinus().mul(.19)))
+    .add(dry?0:shore.oneMinus().mul(.36)).min(1)
+  const wash=mix(vec3(.59,.62,.48),vec3(1.24,1.1,.98),smoothstep(.23,.72,weathering))
+  const silt=grain.r.mul(.64).add(grit.g.mul(.64)).add(.37)
+  let deposit=base.mul(mix(silt,textureLight,cover.mul(.87).add(.13)))
+    .mul(dry?vec3(1.11,1.08,.97):wash)
+  if(!dry&&grade<.01){
+    // Low damp growth follows shaded patches. A narrow, darker mineral
+    // margin is left below the roots instead of a hard brown shoreline.
+    const moss=smoothstep(.49,.69,large.g.mul(.55).add(grit.r.mul(.22)).add(grain.g.mul(.23))
+      .add(shade.oneMinus().mul(.16))).mul(shore)
+    const green=mix(vec3(.029,.039,.014),vec3(.126,.143,.045),weathering)
+    deposit=mix(deposit,green.mul(silt),moss.mul(.91))
+  }
+  if(dry){
+    // Wavy fronts of a receding flood leave lenses of lighter dry sand.
+    // The drift is in metres and the ridges fade in gravel pockets.
+    const washout=p.y.add(large.r.mul(.26)).sub(large.g.mul(.18)).add(grain.g.mul(.033))
+    const sorted=washout.mul(31).add(p.x.mul(4.3)).sin().mul(cover.oneMinus())
+    deposit=deposit.mul(sorted.mul(.086).add(1))
+  }
+  mat.colorNode=deposit.mul(shade.mul(.9).add(.1))
+  mat.aoNode=shade.mul(.46).add(.54)
+  if(!dry)mat.roughnessNode=shore.mul(.49).add(.44)
   mat.addEventListener('dispose',()=>ao.dispose())
-  const perturb=vec3(slopes.x,0,slopes.y).mul(cover.mul(.69).add(.21))
+  const perturb=vec3(slopes.x,0,slopes.y).mul(cover.mul(.91).add(.2))
+    .add(vec3(grit.g.sub(.5),0,grit.r.sub(.5)).mul(.32))
   mat.normalNode=cameraViewMatrix.transformDirection(normalWorldGeometry.add(perturb).normalize())
   return mat
 }
@@ -181,18 +206,21 @@ export function gorgeStage({raw,plan,index,token},{mat,weather,aggregate,camera,
     for(const s of result.sections) {
       const current=segments.get(s.id)
       if(current?.source===s)continue
-      const model=reach(s,mat,grade)
+      const next=reach(s,mat,grade)
+      const model=current?.model??next
       if(current) {
         const pending=swaps.get(s.id)
         const start=pending?.current??current.source
         pending?.(undefined,true)
         swaps.delete(s.id)
+        // A refinement replaces buffers on the same reach. Retaining
+        // the mesh lets both rendering passes reuse their object uniforms.
+        model.geometry.dispose()
+        model.geometry=next.geometry
+        model.userData=next.userData
         const i=plan.stations.findIndex(st=>st.id===s.id)
         if((pending||start.lod!==s.lod)&&Math.abs(i-index)<=4)swaps.set(s.id,transition(model,start,s,grade))
-        group.remove(current.model)
-        current.model.geometry.dispose()
-      }
-      group.add(model)
+      }else group.add(model)
       segments.set(s.id,{model,source:s})
     }
     if(resume<1)data.release(resume)
@@ -206,14 +234,14 @@ export function gorgeStage({raw,plan,index,token},{mat,weather,aggregate,camera,
   install(raw)
   camera.layers.enable(1)
   const bed=batch(raw.sections.map(s=>s.bed))
-  const {ao,chips}=bars(raw.sections,plan,grade,mat)
+  const roots=[],plants=gorgeGrowth(raw.sections,plan,grade,roots)
+  const {ao,chips}=bars(raw.sections,plan,grade,mat,roots)
   group.add(chips)
-  const floor=new T.Mesh(geometry(bed),bedMaterial(weather,aggregate,dry,ao,impact))
+  const floor=new T.Mesh(geometry(bed),bedMaterial(weather,aggregate,dry,ao,impact,grade))
   floor.name='Channel bed';floor.receiveShadow=true;floor.layers.set(1)
   floor.userData.bed=true
   floor.userData.cuts=[...bed.ranges.map(r=>r.start),bed.indices.length]
   group.add(floor)
-  const plants=gorgeGrowth(raw.sections,plan,grade)
   if(plants){plants.layers.set(1);group.add(plants)}
   if(!dry) {
     const water=channelMesh(raw.sections,camera,grade,ao,impact)
@@ -296,19 +324,29 @@ export function gorgeLighting({sun,rim,skyLight,scene},plan){
   const range=32
   Object.assign(sun.shadow.camera,{left:-range,right:range,top:range,bottom:-range,near:.1,far:113})
   sun.shadow.camera.updateProjectionMatrix()
-  sun.shadow.normalBias=.019
-  sun.shadow.radius=1.38
+  sun.shadow.normalBias=.83*(2*range/sun.shadow.mapSize.x)
   sun.shadow.needsUpdate=true
   sun.target.position.set(0,2,-14)
-  sun.position.set(dry?-17:-9,alpine?57:42,-36)
-  sun.intensity=dry?4.15:4.7
-  rim.visible=true;rim.position.set(5,8,7);rim.intensity=dry?.86:.68
-  skyLight.intensity=alpine?2.16:dry?1.77:2.06
+  sun.position.set(dry?-13:alpine?-9:-11,alpine?61:dry?41:46,dry?-44:-36)
+  sun.intensity=dry?4.05:4.54
+  rim.visible=true;rim.position.set(5,8,7);rim.intensity=dry?.39:alpine?.44:.64
+  skyLight.intensity=alpine?2.38:dry?1.98:2.23
   skyLight.color.set(alpine?0xd3e4fa:dry?0xe7eeff:0xdce9fb)
-  skyLight.groundColor.set(dry?0xffbb95:alpine?0xb5c7be:0xbabc93)
-  const sky=alpine?0xc3d6e0:dry?0xffdebc:0xc2d7d1
+  skyLight.groundColor.set(dry?0xffaf7d:alpine?0xb6ccc5:0xbcc5a8)
+  const sky=alpine?0xc3d6e0:dry?0xc1def3:0xc2d7d1
   scene.background.set(sky)
-  scene.fog=new T.Fog(alpine?0x89a6af:dry?0xd4a386:0x97aaa1,6.7,35.8)
+  scene.fog=new T.Fog(alpine?0x91abb3:dry?0xdeb08b:0x91a79b,dry?9.8:6.7,alpine?39.7:dry?46.3:37.5)
+  // Below the skyline, the last distant bend dissolves into haze. Let
+  // a narrow area above the rim return brighter light to the river.
+  const air=vec3(...scene.fog.color.toArray())
+  const direction=positionWorldDirection.normalize()
+  const high=smoothstep(.04,.56,direction.y)
+  const facing=direction.dot(vec3(-.27,.79,-.56)).clamp(0,1)
+  const light=vec3(...scene.background.toArray()).mul(dry?1.47:1.04)
+  const zenith=dry?vec3(.236,.502,.748):vec3(.37,.566,.682)
+  const skylight=mix(light,zenith,smoothstep(.37,.984,direction.y))
+  const halo=vec3(1,.82,.59).mul(facing.pow(19)).mul(dry?1.42:.59)
+  scene.backgroundNode=mix(air,skylight.add(halo),high)
 }
 
 // First-person inspection rotates about the eye. Wheel travel, the slider
@@ -316,11 +354,11 @@ export function gorgeLighting({sun,rim,skyLight,scene},plan){
 export function walkControls({canvas,camera,controls,state,current,stop,invalidate,remember}){
   const input=document.querySelector('#distance'),next=document.querySelector('#gorge-stop')
   const nextStop=()=>stops.find(([at])=>at>state.walk+.35)??stops.at(-1)
-  let yaw=0,pitch=0,drag=null
+  let yaw=0,pitch=0,drop=0,drag=null
   function place(pct,home=false){
     const data=current()
     if(!data?.walk)return
-    if(home){yaw=0;pitch=0}
+    if(home){yaw=0;pitch=home.pitch??0;drop=home.drop??0}
     state.walk=clamp(pct,0,100)
     input.value=state.walk
     const name=nextStop()[1]
@@ -331,6 +369,7 @@ export function walkControls({canvas,camera,controls,state,current,stop,invalida
     }
     input.setAttribute('aria-valuetext',Math.round(state.walk*.424)+' metres along the gorge')
     data.walk(state.walk,yaw,pitch,camera.position,controls.target)
+    camera.position.y-=drop;controls.target.y-=drop
     camera.lookAt(controls.target)
     invalidate()
   }
@@ -338,6 +377,14 @@ export function walkControls({canvas,camera,controls,state,current,stop,invalida
   input.oninput=()=>{stop();place(input.valueAsNumber)}
   input.onchange=remember
   next.onclick=()=>{stop();place(nextStop()[0],true);remember()}
+  canvas.addEventListener('keydown',e=>{
+    if(!active()||!e.shiftKey||e.altKey||e.ctrlKey||e.metaKey||!e.key.startsWith('Arrow'))return
+    e.preventDefault()
+    stop()
+    if(e.key==='ArrowLeft'||e.key==='ArrowRight')yaw+=e.key==='ArrowLeft'?-.116:.116
+    else pitch=clamp(pitch+(e.key==='ArrowUp'?.09:-.09),-1.23,1.13)
+    place(state.walk)
+  })
   canvas.addEventListener('pointerdown',e=>{
     if(!active()||!e.isPrimary)return
     stop();drag={id:e.pointerId,x:e.clientX,y:e.clientY,yaw,pitch}

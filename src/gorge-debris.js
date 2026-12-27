@@ -3,6 +3,33 @@ import {stream,finish} from './geology.js'
 import {piece} from './piece.js'
 import {cross,point,clamp} from './gorge-field.js'
 
+// Projected centre of a solid slab. Use the same local origin in
+// each tetrahedron, including when a station is far from the world origin.
+function massCentreXZ({positions:p,indices:i}){
+  let x=0,z=0,w=0
+  for(let j=0;j<i.length;j+=3){
+    const a=3*i[j],b=3*i[j+1],c=3*i[j+2]
+    const ax=p[a]-p[0],ay=p[a+1]-p[1],az=p[a+2]-p[2]
+    const bx=p[b]-p[0],by=p[b+1]-p[1],bz=p[b+2]-p[2]
+    const cx=p[c]-p[0],cy=p[c+1]-p[1],cz=p[c+2]-p[2]
+    const v=ax*(by*cz-bz*cy)+ay*(bz*cx-bx*cz)+az*(bx*cy-by*cx)
+    x+=v*(ax+bx+cx);z+=v*(az+bz+cz);w+=4*v
+  }
+  return [p[0]+x/w,p[2]+z/w]
+}
+
+// A single high edge can look like a good resting pose in a search
+// for low elevation. The buried footprint must surround the projection
+// of the mass centre. An empty half-plane implies a possible tip.
+function rests(slab,bed) {
+  const {positions:p}=slab,[x,z]=massCentreXZ(slab),angles=[]
+  for(let i=0;i<p.length;i+=3)if(p[i+1]<=heightAt(bed,p[i],p[i+2])){
+    angles.push(Math.atan2(p[i+2]-z,p[i]-x))
+  }
+  angles.sort((a,b)=>a-b)
+  return angles.length>2&&angles.every((a,k)=>a-(angles[k-1]??angles.at(-1)-Math.PI*2)<Math.PI)
+}
+
 // Seat a piece on the same triangles that supply the rendered bed. Retain the
 // untransformed coordinates for the exact fit of the scar and for shading.
 export function land(slab,cfg,bed){
@@ -11,7 +38,7 @@ export function land(slab,cfg,bed){
   for(let i=0;i<p.length;i++)mean[i%3]+=p[i]*3/p.length
   const side=cfg.fall==='left'?-1:1,theta=Math.atan2(c.nz,c.nx)
   const random=stream(cfg.seed,cfg.a.id,'landing')
-  const yaw=theta+side*(.075+random()*.185)
+  const yaw=theta+side*(.316+random()*.242)
   const cos=Math.cos(theta),sin=Math.sin(theta),dx=Math.cos(yaw),dz=Math.sin(yaw)
   const s=Math.sin(yaw-theta),t=Math.cos(yaw-theta)
   const local=new Float64Array(p.length)
@@ -19,8 +46,8 @@ export function land(slab,cfg,bed){
     const x=p[j]-mean[0],z=p[j+2]-mean[2]
     local[j]=cos*x+sin*z;local[j+1]=p[j+1]-mean[1];local[j+2]=cos*z-sin*x
   }
-  // Seek a low centre of mass in two degrees of freedom. Only the winning
-  // rigid pose needs the exact edge / edge support query in settle().
+  // Use the vertex mean for a cheap first pass. Check volume and exact
+  // edge/edge contacts only on shortlisted poses.
   function pose(a,b) {
     const u=Math.cos(a),v=Math.sin(a),l=Math.cos(b),m=Math.sin(b)
     let nearest=Infinity
@@ -39,17 +66,35 @@ export function land(slab,cfg,bed){
     }
     return {a,b,x,z,span,cost:cost+Math.max(0,span-c.width*.5)*3}
   }
+  const directions=[[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,1],[-1,1],[1,-1]]
   let best=pose(-side*1.41,0)
   for(let step=.295;step>.012;step*=.51) {
     const {a,b}=best
-    for(const [i,j] of [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,1],[-1,1],[1,-1]]) {
+    for(const [i,j] of directions) {
       const probe=pose(a+i*step,b+j*step)
       if(probe.cost<best.cost)best=probe
     }
   }
-  const {x,z,span}=pose(best.a,best.b)
-  if(span>c.width*.5+.48)throw RangeError('Widen the landing or shorten the rockfall span at '+cfg.a.id)
-  return settle(slab,{id:'fall',x,z,yaw,embed:.085,mask:true},bed)
+  function seat(candidate){
+    const {x,z,span}=pose(candidate.a,candidate.b)
+    if(span>c.width*.5+.48)throw RangeError('Widen the landing or shorten the rockfall span at '+cfg.a.id)
+    return settle(slab,{id:'fall',x,z,yaw,embed:.085,mask:true},bed)
+  }
+  const landing=seat(best)
+  if(rests(slab,bed))return landing
+  // Only retry the few one-sided seats. Keep the yaw and the matched
+  // fracture intact, searching progressively wider tilts until supported.
+  for(const d of [.017,.043,.084]){
+    const options=directions.map(([i,j])=>pose(best.a+i*d,best.b+j*d)).sort((a,b)=>a.cost-b.cost)
+    for(const trial of options){
+      if(trial.span>c.width*.5+.48)continue
+      const result=seat(trial)
+      if(rests(slab,bed))return result
+    }
+  }
+  // A custom bed may not bracket the centre with sampled vertices alone.
+  // In that case preserve the original exact triangle contact.
+  return seat(best)
 }
 
 export function chockSize(c,material){
@@ -75,7 +120,8 @@ export function lodge(cfg,walls) {
       (x**6+y**6+z**6)**(1/6),.76*x-.64*y+.38*z,-.47*x+.89*y-.39*z,
       -.55*x-.62*y+.68*z,.56*x+.38*y+.62*z)
     const X=x*k,Y=y*k,Z=z*k
-    const chipped=.84+.16*radius
+    const chipped=.71+.29*radius+.039*Math.sin(5.31*X-3.1*Z+1.94*Y)
+      -.083*clamp((X+.15*Y-.43)*3)*clamp((Z-.48)*4)
     body[i]=X*(.93+.156*Y)+.063*Z
     body[i+1]=(Y*chipped+.075*Z+.071*Math.sin(5.5*X+Z))*.5*size+lean*X
     body[i+2]=(Z*chipped+.19*X-.093*Y)*size*.54
@@ -130,11 +176,11 @@ export function lodge(cfg,walls) {
     const wall=heightAt(y<0?left:right,q[i],q[i+2])
     const gap=Number.isFinite(wall)?Math.abs(wall-y*fit.scale-fit.shift):1
     const top=part.normals[i+1]
-    part.visibility[j]=clamp(.23+1.54*gap,.32,1)*clamp(.73+.34*top,.43,1)
+    part.visibility[j]=clamp(.21+1.92*gap,.3,1)*clamp(.88+.21*top,.68,1)
     part.masks[4*j+1]=Math.round(255*clamp(.18-.15*top))
     part.masks[4*j+3]=Math.round(255*clamp(.32+.68*top))
     const band=p[i+1]-.5*y
-    const tint=(material==='limestone'?.74:1.04)+.114*Math.sin(.41*p[i]+13*band+1.16*p[i+2])+.139*Math.cos(band*5.7)
+    const tint=(material==='limestone'?.7:1.13)+.114*Math.sin(.41*p[i]+13*band+1.16*p[i+2])+.139*Math.cos(band*5.7)
     for(let k=0;k<3;k++)part.colors[i+k]*=tint
   }
   return {part,placement}
@@ -178,11 +224,16 @@ export function debris(cfg,bed,index,placed) {
   const id='scree/'+index,random=stream(seed,a.id+'/'+id,'scatter')
   const side=fall&&index%3!==2?(fall==='left'?-1:1):(random()<.5?-1:1)
   const u=index===0?.21:index===1?.81:.076+.848*random()
-  const radius=Math.min(.29*cross(a,b,u).width,.26+random()**2*.65)*(index<2?1.12:.81)
-  const flat=fall&&index%3===0
-  const height=radius*(flat?.221+.124*random():.37+.37*random())
-  const raw=piece({seed,id:a.id+'/'+id,rock:material,kind:index%3===2?'boulder':'talus',
-    size:[radius,height,(.72+.41*random())*radius],weathering:flat?.073:.22,lod:index===0?'mid':'far'})
+  const channel=material==='limestone',dry=material==='sandstone'
+  // A large resistant block occasionally breaks the surface of an Alpine
+  // rapid. Keep its extra mass in height, inside the existing clearance.
+  const spur=channel&&index===(fall?1:0)&&stream(seed,a.id,'riffle')()<.76
+  const length=.26+random()**2*.65
+  const radius=Math.min(.29*cross(a,b,u).width,spur?.82+.29*length:length)*(index<2?1.12:.81)
+  const flat=fall&&index%3===0||dry&&index%3===1
+  const height=radius*(spur?.82+.17*random():flat?.221+.124*random():.37+.37*random())
+  const raw=piece({seed,id:a.id+'/'+id,rock:material,kind:spur?'boulder':flat&&dry?'slab':index%3===2?'boulder':'talus',
+    size:[radius,height,(.72+.41*random())*radius],weathering:spur?.47:flat?.073:.22,lod:index===0?'mid':'far'})
   const yaw=6.28*random(),tilt=(random()-.5)*(flat?.248:.5)
   const p=raw.positions,cos=Math.cos(tilt),sin=Math.sin(tilt)
   let reach=0

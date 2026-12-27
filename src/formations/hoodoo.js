@@ -35,17 +35,30 @@ function tower(shell,{x,z,top,radius,form,beds,level,noise,r,erosion,root,lean,c
   const heads=.70+.16*r()
   const shoulder=.39+.56*r(),cut=.12+.21*r(),width=.155+.115*r()
   const strike=turn+.6
+  // A fin retreats along two persistent joint planes. The height of the
+  // broken shoulder belongs to the individual tower, while the beds cross
+  // the whole group. The ash cones retain a continuous apron instead.
+  const spire=form==='spires'
+  const ledge=.35+.33*shoulder,split=.61+.12*Math.sin(phase*3)
+  const cutSide=turn+Math.sin(phase),lee=cutSide+2.36
   // A remnant of a jointed wall has broad, persistent fracture faces.
   // Vary the width of the protected side independently of the bedding.
   const flank=cone?.26:goblin?.32:table?.4:.24
   const profile=s=>{
-    if(cone)return lerp(1.58,.43-.12*erosion,clamp(s)**(.58+.35*shoulder))+.35*ramp(.08,-.1,s)
+    if(cone){
+      const neck=ramp(.72,.93,s)*(1-ramp(.93,1,s))
+      const toe=1-ramp(.03,.46,s)
+      return lerp(1.44,.47-.12*erosion,clamp(s)**(.67+.34*shoulder))+.49*toe-.068*neck
+    }
     if(goblin) {
       const head=Math.exp(-(((s-heads)/width)**2))
       return .68-.22*erosion+shoulder*.63*head+(.26+.36*cut)*ramp(.42,-.07,s)
     }
     if(table)return lerp(1.13,.54-.21*erosion,ramp(-.05,neck,s))+.96*ramp(neck,.74,s)*(1-.32*ramp(.8,1,s))
-    return (1.07-.38*s)*(1+.9*ramp(.47,-.05,s))*(1-cut*ramp(shoulder,1.08,s))
+    const base=1.03+.74*ramp(.49,-.07,s)
+    const notch=Math.exp(-(((s-ledge)/(.062+.053*cut))**2))
+    const bench=ramp(ledge+.012,ledge+.091,s)*(1-ramp(ledge+.1,ledge+.26,s))
+    return base*(1-.235*s-cut*ramp(shoulder,1.04,s))*(1+bench*.11-notch*(.081+.131*erosion))
   }
   const sway=s=>[lean[0]*s*s+.12*radius*Math.sin(s*5+phase),lean[1]*s*s+.12*radius*Math.cos(s*4.3+phase)]
   // The sampled ring depends on height, bed and joint block. Resistant beds
@@ -79,7 +92,22 @@ function tower(shell,{x,z,top,radius,form,beds,level,noise,r,erosion,root,lean,c
       const bite=bed.hard?Math.min(support,hard*(.069+.109*erosion)*keep*(1+block)):
         -(.014+.038*erosion)*exposure*(goblin||cone||table?.18:1)*keep
       const face=1+flank*.46*noise.fbm3(cx*1.75+phase,s*2.1,cz*1.75,2)
-      const d=R*Math.max(.32,plan*(1+bite+weather)*face-wash)
+      let outline=plan*(1+bite+weather)*face-wash
+      if(spire){
+        const edge=ramp(.22,.55,s)
+        const above=ramp(ledge-.062,ledge+.122,s)
+        const joint=split+.28*(1-above)+.056*Math.sin(s*9+phase)+.38*(1-edge)
+        const back=.72+.35*above+.052*Math.sin(phase+8*s)+.18*(1-edge)
+        const cut=Math.min(joint/Math.max(.15,Math.cos(a-cutSide)),back/Math.max(.15,Math.cos(a-lee)))
+        outline=Math.min(outline,cut+.28*bite-.23*wash)+.059*Math.cos(2*(a-lee))
+      }else if(cone){
+        // Raised divides widen towards the foot. A narrow cap needs a
+        // solid neck, so the flutes die away below the bearing.
+        const lower=1-ramp(.46,.93,s)
+        const ridge=Math.max(0,Math.cos(5*a+phase+.53*s))**3
+        outline+=lower*(.24*ridge-.38*gully-.066+.043*Math.sin(12*a+phase))
+      }
+      const d=R*Math.max(spire?.39:.35,outline)
       // Continuous down the face so thin beds cannot cross their neighbours.
       const heave=clamp(s*4)*top*(goblin?.052:table?.044:.019)*noise.fbm3(cx*1.2+phase,s*1.6,cz*1.2,2)
       out.push([x+dx+cx*d,y+heave,z+dz+cz*d*flat])
@@ -91,8 +119,11 @@ function tower(shell,{x,z,top,radius,form,beds,level,noise,r,erosion,root,lean,c
     // Iron-rich mud from the beds above streaks the paler layers.
     const run=ramp(.05,.45,noise.fbm3(point[0]*3.1,point[1]*.35,point[2]*3.1,2))
     const matrix=palettes[form].soft[0]
-    const retention=(bed.hard?.38:.73)*(1-.64*run)
-    return bed.color.map((v,j)=>lerp(matrix[j],v,retention)*drift*lerp(1,k,.46)*(1-run*[.08,.16,.21][j]))
+    const retention=(bed.hard?(spire?.76:.38):.81)*(1-.6*run)
+    const dust=1-ramp(.06,.41,point[1]/top)
+    const streak=(spire||cone)?(.73+.28*ramp(0,.29,point[1]/top))*(1-run*.22):1
+    return bed.color.map((v,j)=>lerp(matrix[j],v,retention)*drift*lerp(1,k,spire?.64:.46)*
+      (1-run*[.08,.16,.21][j])*streak*(spire?1-dust*[.07,.23,.33][j]:1))
   }
   shell.body(()=>{
     const rings=[],add=(y,bed,exposure,k,shrink)=>rings.push(ring(y,bed,exposure,shrink).map(q=>shell.vertex(q,paint(q,bed,k))))
@@ -130,7 +161,7 @@ function tower(shell,{x,z,top,radius,form,beds,level,noise,r,erosion,root,lean,c
   })
   if(!cap)return
   const [dx,dz]=sway(1)
-  const R=radius*profile(1),y=top-R*.12
+  const R=radius*profile(1),y=top-R*(cone?.26:.17)
   block(shell,[x+dx+(r()-.5)*R*.3,y,z+dz+(r()-.5)*R*.3],cap*R*(cone?1.75:1.18+.34*erosion),R*(cone?1.25:.62),palettes[form].cap,{level,noise,r})
 }
 
@@ -150,8 +181,9 @@ function block(shell,[x,y,z],R,h,color,{level,noise,r}) {
     return [lerp(a[0],b[0],s),lerp(a[1],b[1],s)]
   })
   const ring=(t,s,k)=>outline.map(([a,b],j)=>{
-    const d=R*s*(1+.07*noise.fbm3(a*2+phase,t*2,b*2,2))
-    const q=[x+a*d,y+t*h+(a*tilt[0]+b*tilt[1])*R+.03*h*noise.fbm3(a*3,phase,b*3,2),z+b*d]
+    const chip=ramp(.47,1,t)*ramp(.16,.88,a*.71-b*.69)
+    const d=R*s*(1+.108*noise.fbm3(a*2+phase,t*2,b*2,2)-.24*chip)
+    const q=[x+a*d,y+t*h+(a*tilt[0]+b*tilt[1])*R+.072*h*noise.fbm3(a*3,phase,b*3,2)-.105*h*chip,z+b*d]
     const tone=k*(.93+.2*noise.fbm3(a*2.7,t*3+phase,b*2.7,2))
     return shell.vertex(q,color.map(v=>v*tone))
   })
@@ -203,9 +235,10 @@ function ridge(shell,{W,H,D,placed,beds,level,noise,root,form}) {
   const height=(x,z)=>{
     let h=0
     for(const p of placed)h=Math.max(h,Math.exp(-(((x-p.x)**2+(z-p.z)**2)/(p.radius*2.7)**2)))
-    return h*H*(form==='spires'?.29:.14)*(.86+.44*noise.fbm2(x*.83,z*.67,2))
+    return h*H*(form==='spires'?.237:.154)*(.83+.57*noise.fbm2(x*.83,z*.67,2))
   }
   const color=y=>(beds.find(b=>b.y1>y)??beds.at(-1)).color
+  const phaseOffset=a=>.54*Math.sin(3*a+W)+.72*Math.cos(2*a+D)
   shell.body(()=>{
     const rings=[]
     for(let j=0;j<=m;j++) {
@@ -213,9 +246,15 @@ function ridge(shell,{W,H,D,placed,beds,level,noise,root,form}) {
       rings.push(Array.from({length:n},(_,k)=>{
         const a=k/n*2*Math.PI,e=1+.12*noise.fbm2(Math.cos(a)*2,Math.sin(a)*2+4,3)+.045*Math.abs(Math.sin(a*9+noise.fbm2(Math.cos(a)*3,Math.sin(a)*3,2)*3))
         const x=Math.cos(a)*W*.56*s*e,z=Math.sin(a)*D*.62*s*e
-        const fade=ramp(1,.72,s),y=j===0?-root:-.12*(1-fade)*root+height(x,z)*fade+.05*H*fade*noise.fbm2(x*1.1,z*1.1,3)*.5
-        const near=color(y),c=beds[0].color.map((v,j)=>lerp(v,near[j],.35)),k2=.9+.18*noise.fbm2(x*2,z*2,2)
-        return shell.vertex([x,y,z],c.map(v=>v*k2))
+        // Axial gullies cut through the apron, leaving talus ridges
+        // between the outlets. Fade their amplitude toward the centre.
+        const gully=Math.abs(Math.sin(8*a+phaseOffset(a)+.9*s))**3*ramp(.09,.81,s)
+        const fade=ramp(1,.57,s)
+        const y=j===0?-root:-.12*(1-fade)*root+height(x,z)*fade*(1-.64*gully)+.035*H*fade*noise.fbm2(x*1.1,z*1.1,3)
+        const near=color(y),base=palettes[form].soft[0]
+        const c=base.map((v,j)=>lerp(v,near[j],.22))
+        const k2=(.72+.29*noise.fbm2(x*2,z*2,2))*(.72+.28*ramp(.01,.59,y))
+        return shell.vertex([x,y,z],c.map(v=>v*k2*(1-.26*gully)))
       }))
     }
     shell.loft(rings)

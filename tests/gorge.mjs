@@ -216,3 +216,21 @@ test('shelf anchors keep their positions and avoid the loose panel through all t
     }
   }
 })
+
+test('sloping mixed-detail bends preserve contact shade on both sides of the common station',()=>{
+  const stations=[
+    {id:'in',center:[.4,.15,5.97],width:4.7,left:8,right:9},
+    {id:'turn',center:[-1.06,.02,-.91],width:3.85,left:11.92,right:12.3},
+    {id:'out',center:[-.26,-.094,-7.41],width:5.1,left:10,right:9}
+  ]
+  for(const material of ['gohrisch','limestone','sandstone']){
+    const [a,b]=gorge({stations,material,levels:{turn:'far'}}).sections.map(s=>s.rock)
+    for(const k of [0,1]){
+      const r=a.ranges[k],{columns,levels,rows}=r.grid
+      const first=r.vertex+rows+1+(columns.length-2)*levels.length,second=b.ranges[k].vertex
+      for(const [field,n] of [['positions',3],['normals',3],['colors',3],['masks',4],['visibility',1]]){
+        assert.deepEqual(a[field].slice(first*n,(first+rows+1)*n),b[field].slice(second*n,(second+rows+1)*n),field)
+      }
+    }
+  }
+})

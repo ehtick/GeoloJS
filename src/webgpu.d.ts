@@ -19,7 +19,7 @@ export interface StoneMaterialOptions {
   laminae?:Texture
   /** Finite cracks. The caller retains ownership of the optional map. */
   fractures?:Texture|null
-  formation?:'wall'|'shelf'|'pillar'|'alcove'
+  formation?:'wall'|'shelf'|'pillar'|'alcove'|'rocheMoutonnee'|'potholes'|'organ'
   faceScan?:boolean
   erosion?:(({heightMap:Texture;normalMap:Texture}|{normalHeight:Texture})&
     {tile?:number;strength?:number;stochastic?:boolean})|null
@@ -37,7 +37,7 @@ export interface StoneMaterialOptions {
 export function stoneMaterial(rock:Rock,options?:StoneMaterialOptions):MeshStandardNodeMaterial
 
 export function gorgeMaterial(rock:import('./index.js').GorgeMaterial,options?:{
-  map?:Texture; normalRoughness?:Texture; weather?:Texture; fractures?:Texture; pores?:Texture
+  map?:Texture; normalRoughness?:Texture; weather?:Texture; fractures?:Texture; pores?:Texture; laminae?:Texture
   faceScan?:boolean; waterDistance?:boolean
   debug?:'moisture'|'moss'|'roughness'|'grain'|'accessibility'|'joints'
 }):MeshStandardNodeMaterial

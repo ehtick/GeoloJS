@@ -146,7 +146,7 @@ async function run(mode){
       }
       d.animate=()=>false
       try{
-        const near=points().slice()
+        const original=model(),near=points().slice()
         await jump(40)
         tick(0);tick(215)
         const partial=points().slice()
@@ -156,6 +156,7 @@ async function run(mode){
         if(back.length!==partial.length||partial.some((v,i)=>Math.abs(v-back[i])>1e-6))throw Error('A reversed tier change jumped')
         tick(240);tick(770)
         const final=points()
+        if(model()!==original)throw Error('Refinement replaced a live reach instead of its buffers')
         if(model().userData.stable||!near.every((v,i)=>v===final[i]))throw Error('Tier change left stale geometry')
       }finally{d.animate=tick}
     })
@@ -313,7 +314,59 @@ async function run(mode){
     assert.equal((await state()).variant,original.variant)
     assert.equal((await state()).seed,original.seed)
     assert.deepEqual(errors,[])
-    console.log('PASS gallery, water, edited bank GLB, Back, slab, soil, arches, landforms and Random')
+    if(mode==='explore'){
+      await page.emulateMedia({reducedMotion:'reduce'})
+      await page.click('#browse');await page.click('#play-highlights');await ready()
+      const playback=page.locator('#tour-play')
+      assert.equal((await state()).gorge,'saxony')
+      assert.equal(await playback.getAttribute('aria-label'),'Resume world tour')
+      // A shadow-only pass uses fewer buffers than the shaded view.
+      // Keep references through one real switch, including the foliage.
+      const retired=await page.evaluateHandle(()=>{
+        const buffers=[]
+        study.scene.children.at(-1).traverse(m=>{
+          if(m.isMesh)buffers.push(...Object.values(m.geometry.attributes))
+        })
+        return buffers
+      })
+      await page.click('#next');await ready()
+      assert.equal(await retired.evaluate(buffers=>{
+        if(!buffers.length)throw Error('No gorge buffers to check')
+        return buffers.filter(a=>study.renderer.info.memoryMap.has(a)).length
+      }),0,'The previous gorge still holds vertex buffers')
+      await retired.dispose()
+      assert.equal((await state()).gorge,'alpine')
+      await playback.click();await page.keyboard.press('Tab')
+      assert.equal(await playback.getAttribute('aria-label'),'Pause world tour')
+      await page.locator('canvas').focus()
+      const position=(await state()).walk
+      await page.keyboard.press('w')
+      assert.ok((await state()).walk>position)
+      assert.equal(await playback.getAttribute('aria-label'),'Resume world tour')
+      await playback.click()
+      await page.keyboard.press('s')
+      assert.equal((await state()).walk,position)
+      assert.equal(await playback.getAttribute('aria-label'),'Resume world tour')
+      await playback.click()
+      await page.locator('canvas').focus()
+      const direction=()=>page.evaluate(()=>study.camera.quaternion.toArray())
+      const orientation=await direction()
+      await page.keyboard.press('Shift+ArrowUp')
+      assert.notDeepEqual(await direction(),orientation)
+      assert.equal(await playback.getAttribute('aria-label'),'Resume world tour')
+      await page.keyboard.press('Escape')
+      assert.ok(await page.locator('#browse').isVisible())
+      assert.equal((await state()).gorge,'alpine')
+      await page.goBack();await ready()
+      assert.equal((await state()).variant,original.variant)
+      assert.equal((await state()).view,original.view)
+    }
+    await page.selectOption('#variant','rocheMoutonnee');await ready()
+    assert.equal((await state()).variant,'rocheMoutonnee')
+    await page.selectOption('#variant','potholes');await shot(mode+'-potholes')
+    assert.ok(await page.evaluate(()=>study.scene.getObjectByName('Meltwater pools')?.userData.pools>=2))
+    assert.deepEqual(errors,[])
+    console.log('PASS gallery, tour controls, water, edited bank GLB, Back, slab, soil, arches, landforms and Random')
   }else if(mode.startsWith('cabinet')) {
     const count=()=>page.locator('canvas').getAttribute('data-rock-triangles').then(Number)
     const settled=async()=>{await page.waitForFunction(()=>canvasReady(),null,{timeout:60000});await ready()}

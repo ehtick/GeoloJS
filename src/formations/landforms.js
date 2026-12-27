@@ -4,6 +4,8 @@ import {Shell,clamp,lerp,ramp} from './shell.js'
 import {beds} from './beds.js'
 import {pavement} from './pavement.js'
 import {talus} from './talus.js'
+import {potholes} from './potholes.js'
+import {rocheMoutonnee} from './roche-moutonnee.js'
 
 // A polar section cut through a rounded rectangle. The angles stay in
 // order even where a fracture runs deep into the side of a buttress.
@@ -166,6 +168,8 @@ export function landform(options) {
     case 'graniteTor':return tor(options)
     case 'talus':return talus(options)
     case 'pavement':return pavement(options)
+    case 'rocheMoutonnee':return rocheMoutonnee(options)
+    case 'potholes':return potholes(options)
     case 'mesa':case 'seaStack':return remnant(options)
   }
 }

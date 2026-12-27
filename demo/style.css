@@ -491,7 +491,6 @@ p{margin:0;color:#d3d9d9;line-height:1.45}
 }
 
 #play-highlights{color:var(--accent);height:29px;font-size:12px;background:#ffbb8614}
-#browse-rail #end-highlights{padding-inline:7px;color:var(--accent)}
 @media(max-width:520px){
   .gallery-head{padding-inline:9px;gap:8px}
   .gallery-head h2{font-size:18px}
@@ -499,7 +498,7 @@ p{margin:0;color:#d3d9d9;line-height:1.45}
 }
 @media(max-width:385px){
   .gallery-head h2{font-size:16px}
-  #play-highlights svg,#end-highlights svg{display:none}
+  #play-highlights svg{display:none}
 }
 
 /* The gorge shares the compact scene bar. The camera controls stay next
@@ -576,4 +575,52 @@ p{margin:0;color:#d3d9d9;line-height:1.45}
   #random span{display:none}
   #random svg{display:inline}
   #browse-rail #random{min-width:29px}
+}
+
+/* The tour takes over the same header and leaves the entire canvas free. */
+.touring header{display:block;--height:52px}
+.touring header>.quality,.touring header>.selection,.touring header>.actions,.touring header>#stats,
+.touring .primary>nav{display:none}
+.touring header:after{content:"";position:absolute;inset:auto 0 0;height:2px;background:var(--accent);width:var(--progress)}
+.touring .primary{display:flex;align-items:center;padding:0 var(--pad);gap:clamp(12px,1.8vw,25px);height:var(--height)}
+.touring #browse-rail{margin:0;flex-shrink:0}
+.touring #browse-rail button{min-width:34px;height:34px}
+#browse-rail #tour-play{color:var(--accent);width:89px;border-inline:1px solid #ffffff18;border-radius:0}
+#tour-play:not([data-playing="true"]) path+path,#tour-play[data-playing="true"] path:first-child{display:none}
+#tour-count{padding-inline:8px 11px;color:var(--muted);font:12px Consolas,monospace;white-space:pre}
+#tour-stop{display:flex;flex:1;align-items:baseline;gap:14px;min-width:0}
+#tour-place{font-size:15px;letter-spacing:-.02em;color:var(--text);white-space:nowrap}
+#tour-note{color:var(--muted);font-size:13px;line-height:1.26}
+#tour-end{background:#ffbb8614;color:var(--accent);padding-inline:11px;font-size:13px}
+#tour-end:hover{background:#ffbb8628}
+#tour-end svg{width:15px}
+@media(max-width:1210px){
+  .touring .brand span{display:none}
+  #tour-stop{display:block}
+  #tour-place,#tour-note{display:block}
+  #tour-place{font-size:14px}
+  #tour-note{font-size:12px}
+}
+@media(max-width:895px){
+  .touring header{--height:63px}
+  .touring .brand{display:none}
+}
+@media(max-width:710px){
+  .touring header{--height:auto}
+  .touring .primary{display:grid;grid-template-columns:1fr auto;grid-template-areas:"browse exit" "place place";gap:5px 8px;padding:6px 11px 9px}
+  .touring #browse-rail{display:flex;justify-self:start}
+  #tour-stop{grid-area:place}
+  #tour-end{grid-area:exit;height:34px}
+}
+@media(max-width:359px){
+  #tour-end span{display:none}
+  #tour-count{padding-inline:5px;font-size:11px}
+}
+@media(max-height:460px){
+  .touring header{--height:44px}
+  .touring .primary{display:flex;padding:0 7px;gap:9px}
+  #tour-stop{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #tour-note,#tour-count,#tour-end span{display:none}
+  #tour-place{font-size:12px;overflow:hidden;text-overflow:ellipsis}
+  #tour-end{padding-inline:7px}
 }

@@ -413,6 +413,18 @@ export function stoneMaterial(rock,{
       color=mix(color,color.mul(vec3(1.19,.87,.61)),rust)
       color=color.mul(mica.mul(-.65).add(1)).add(vec3(.21,.195,.179).mul(quartz)).add(vec3(.11,.105,.094).mul(quartzVein))
       rough=rough.sub(quartz.mul(.175)).sub(mica.mul(.086))
+      if(formation==='rocheMoutonnee'){
+        // Long, intermittent scratches follow the former ice flow. Only
+        // upward, abraded faces take a polish. The lee stays rough.
+        const track=p.z.add(large.r.mul(.093)).add(p.x.mul(.027))
+        const scuff=weatherAt(vec2(p.x.mul(.062),track.mul(1.73)))
+        const polish=smoothstep(.35,.91,stoneNormal.y).mul(smoothstep(1.13,3.8,p.x).oneMinus())
+        const line=scuff.r.sub(.5).mul(polish)
+        const scratch=smoothstep(.593,.757,scuff.r.add(medium.g.sub(.5).mul(.18))).mul(polish)
+        color=color.mul(line.mul(.48).add(1)).add(vec3(.108,.113,.108).mul(scratch))
+        bump=bump.add(vec3(0,0,1).mul(line.mul(.53))).mul(polish.mul(-.53).add(1))
+        rough=mix(rough,float(.37),polish)
+      }
     }
     if(!surface&&rock==='limestone') {
       const veins=weatherAt(vec2(p.x.add(p.z.mul(.69)).mul(.46),bedding.mul(.561).add(medium.r.mul(.025)))).a
@@ -431,12 +443,38 @@ export function stoneMaterial(rock,{
       const near=smoothstep(.012,.034,dFdx(p.y).abs().add(dFdy(p.y).abs())).oneMinus()
       const chisel=side.mul(near).mul(smoothstep(.36,.68,medium.g.mul(.6).add(large.g.mul(.4))))
       const fronts=chisel.mul(smoothstep(.42,.69,large.r.add(medium.g.sub(.5).mul(.6))))
-      color=color.mul(beat.sin().mul(fronts).mul(.026).add(1))
-      bump=bump.add(vec3(0,1,0).mul(beat.cos()).mul(fronts).mul(.04))
+      color=color.mul(beat.sin().mul(fronts).mul(.068).add(1))
+      bump=bump.add(vec3(0,1,0).mul(beat.cos()).mul(fronts).mul(.091))
+      // Local cooling coordinates turn with each drum. Mineral stains
+      // stop at the column edge, even where two shafts meet at an angle.
+      const iron=smoothstep(.515,.713,medium.b.mul(.34).add(large.g.mul(.4)).add(small.g.mul(.26)))
+      const stain=smoothstep(.407,.697,film.add(large.b.sub(.5).mul(.61))).mul(iron).mul(side)
+      color=mix(color,color.mul(vec3(1.69,1.08,.72)),stain.mul(.82))
       const ochre=smoothstep(.55,.74,film.mul(.62).add(medium.g.mul(.38))).mul(age).mul(side)
       color=mix(color,color.mul(vec3(1.55,1.2,.82)),ochre.mul(.18))
       const bloom=smoothstep(.57,.72,large.g.mul(.5).add(medium.r.mul(.3)).add(small.g.mul(.2))).mul(age)
       color=mix(color,color.mul(1.35).add(vec3(.046,.048,.046)),bloom.mul(.72))
+      if(formation==='organ'){
+        // A parting crosses a single cooling shaft. Vary its dip and
+        // interruption with the same mineral fields as the stains. Filter
+        // the recessed centre and its lighter lip at screen resolution.
+        const level=p.y.mul(1.47).add(p.x.mul(.154)).sub(p.z.mul(.083))
+          .add(large.r.mul(.172)).add(medium.g.mul(.046))
+        const dist=level.fract().sub(.5),pixel=dFdx(level).abs().add(dFdy(level).abs())
+        const edge=dist.abs().div(pixel.mul(.89).add(.009))
+        const split=smoothstep(.35,.68,medium.r.mul(.59).add(large.g.mul(.41)))
+          .mul(side).mul(smoothstep(.021,.072,pixel).oneMinus())
+        const groove=smoothstep(.12,1.22,edge).oneMinus().mul(split)
+        const lip=smoothstep(.32,1,edge).mul(smoothstep(1,2.1,edge).oneMinus()).mul(split)
+        color=color.mul(groove.mul(-.61).add(1)).mul(lip.mul(.17).add(1))
+        bump=bump.add(vec3(0,1,0).mul(dist.sign()).mul(groove).mul(.34))
+      }
+      if(formation==='potholes'){
+        const wear=smoothstep(.32,.85,large.r.add(medium.g.mul(.21))).mul(visibility)
+        const sand=vec3(.183,.142,.093).mul(small.r.add(.46))
+        color=mix(color,sand,wear.mul(.38))
+        rough=mix(rough,float(.54),wear)
+      }
     }
     if(!surface&&rock==='concretion') {
       // Vertex color marks the calcite. Its cleavage faces catch the light.
@@ -454,8 +492,12 @@ export function stoneMaterial(rock,{
       const facing=stoneNormal.y.abs().oneMinus().clamp(0,1)
       const curtain=weatherAt(vec2(p.x.sub(p.z.mul(.7)).mul(.93),p.y.mul(.061))).r.sub(.5)
       const erodedBed=lamina.mul(facing).mul(smoothstep(.27,.65,large.g))
-      color=color.mul(erodedBed.mul(.43).add(1)).mul(curtain.mul(facing).mul(.58).add(1))
-      bump=bump.add(vec3(0,1,0).mul(erodedBed).mul(.27)).add(vec3(1,0,-.7).mul(curtain).mul(facing).mul(.31))
+      const rill=smoothstep(.02,.224,curtain.add(medium.g.sub(.5).mul(.34))).mul(facing)
+      const wash=smoothstep(.42,.73,large.r.mul(.53).add(small.b.mul(.23)).add(medium.r.mul(.24)))
+      const stain=rill.mul(wash.mul(.8).add(.18))
+      color=color.mul(erodedBed.mul(.66).add(1)).mul(curtain.mul(facing).mul(.51).add(1))
+      color=mix(color,color.mul(vec3(.69,.57,.45)),stain)
+      bump=bump.add(vec3(0,1,0).mul(erodedBed).mul(.37)).add(vec3(1,0,-.7).mul(curtain.sub(rill.mul(.15))).mul(facing).mul(.49))
       rough=rough.add(.12)
     }
     if(!surface&&rock==='tufa') {
@@ -547,7 +589,7 @@ export function stoneMaterial(rock,{
 // A gorge uses the shared bedding on the source rock and the wet edge in
 // the present world. The two coincide everywhere except on a fallen block.
 // All fields are optional, repeat-wrapped and supplied by the host.
-export function gorgeMaterial(rock,{map,normalRoughness,weather,fractures,pores,faceScan=false,waterDistance=false,debug}={}) {
+export function gorgeMaterial(rock,{map,normalRoughness,weather,fractures,pores,laminae,faceScan=false,waterDistance=false,debug}={}) {
   if(!['gohrisch','limestone','sandstone'].includes(rock))throw RangeError('Invalid gorge material')
   const mat=new MeshStandardNodeMaterial()
   const elbe=rock==='gohrisch',dry=rock==='sandstone'
@@ -568,7 +610,7 @@ export function gorgeMaterial(rock,{map,normalRoughness,weather,fractures,pores,
     .add(large.rg.mul(1.37)).add(grain.rg.mul(.72))):vec4(.5)
   const variation=large.r.mul(.46).add(grain.g.mul(.34)).add(sand.b.mul(.2))
   const tone=variation.sub(.5)
-  const drift=large.g.sub(.5).mul(.17).add(grain.r.sub(.5).mul(.054))
+  const drift=large.g.sub(.5).mul(elbe?.123:.068).add(grain.r.sub(.5).mul(elbe?.031:.013))
   const q=p.add(vec3(drift,drift.mul(.35),drift.mul(.81)))
   const sample=(tex,k)=>[q.zy,q.xz,q.xy].map(v=>texture(tex,v.mul(k)))
   const slope=([a,b,c])=>blend(vec3(0,a.g,a.r),vec3(b.r,0,b.g),vec3(c.r,c.g,0))
@@ -580,17 +622,17 @@ export function gorgeMaterial(rock,{map,normalRoughness,weather,fractures,pores,
   if(map){
     const scan=blend(...sample(map,faceScan?.443:.94)).rgb
     const light=faceScan?scan.r.mul(6.12).add(.346):scan.g.mul(1.86).add(.27)
-    color=color.mul(light.clamp(.29,1.93))
+    color=color.mul(mix(float(1),light.clamp(.29,1.93),dry?.53:elbe?.86:.91))
   }
   if(normalRoughness) {
     const normals=sample(normalRoughness,faceScan?.443:.94)
-    detail=gradient(normals).mul(elbe?.89:dry?.63:.93)
+    detail=gradient(normals).mul(elbe?.84:dry?.46:1.04)
     rough=blend(...normals).b.mul(.34).add(.548)
   }
   const strata=bed.add(drift).add(layer.mul(1.34).cos().mul(.07))
   // Very thin laminae fade out at grazing incidence rather than sparkling.
   const footprint=dFdx(strata).abs().add(dFdy(strata).abs())
-  const bands=strata.mul(dry?105:67).add(grain.b.mul(2.36)).sin()
+  const bands=strata.mul(67).add(grain.b.mul(2.36)).sin()
     .mul(smoothstep(.008,.048,footprint).oneMinus())
   const joints=smoothstep(.23,.71,seam.add(tone.mul(.72))).mul(patina)
   const stain=smoothstep(.36,.74,large.g.mul(.6).add(grain.g.mul(.4)).add(mask.g.mul(.18)))
@@ -598,9 +640,9 @@ export function gorgeMaterial(rock,{map,normalRoughness,weather,fractures,pores,
   if(elbe){
     const roof=smoothstep(.09,.68,front.y.negate())
     const rind=smoothstep(.416,.7,mask.g.mul(.33).add(large.r.mul(.45)).add(grain.r.mul(.22))
-      .add(sand.g.mul(.12)).add(roof.mul(.18))).mul(patina)
+      .add(sand.g.mul(.12)).add(roof.mul(.092))).mul(patina)
     const ash=smoothstep(.176,.279,color.g.add(tone.mul(.26)).add(front.y.mul(.042)))
-    color=color.mul(mix(vec3(1.21,1.155,1.035),vec3(.32,.357,.393),rind))
+    color=color.mul(mix(vec3(1.21,1.155,1.035),vec3(.373,.396,.421),rind))
     color=color.add(vec3(.113,.128,.132).mul(ash).mul(rind.oneMinus()))
     color=mix(color,color.mul(vec3(1.49,.846,.514)),joints.mul(stain))
     if(pores){
@@ -619,19 +661,68 @@ export function gorgeMaterial(rock,{map,normalRoughness,weather,fractures,pores,
         .mul(pit.mul(amount).mul(-.49).add(1)).add(vec3(.13,.105,.071).mul(spall))
       detail=detail.add(gradient(holes).mul(amount).mul(1.51))
     }
+    // Indirect light returned by pale sand and water reaches the lower
+    // side of a lodged stone. Deep bearing crevices remain occluded.
+    const reflected=roof.mul(smoothstep(.22,.74,ao)).mul(patina).mul(variation.add(.53))
+    color=color.add(vec3(.04,.04,.031).mul(reflected).mul(variation.add(.34)))
   }else if(dry){
-    const bleach=strata.mul(8.82).add(s.mul(.53)).sin().mul(.26).add(variation)
-    color=mix(color,color.mul(vec3(1.09,1.63,2.04)),smoothstep(.59,.83,bleach))
-    color=color.mul(mix(vec3(.94,1.03,1.14),vec3(.73,.61,.62),joints))
+    // Local dune foresets are cut by the next flood. The sediment tile
+    // records quartz, iron, relief and slope. Read it in pre-fall space
+    // so the cut, the block and the wall tell the same story.
+    const strike=s.add(r.mul(.19))
+    const fold=bed.add(strike.mul(.433).sub(p.y.mul(.21)).sin().mul(.36))
+      .add(p.x.mul(.78).add(p.z.mul(.27)).sin().mul(.21)).add(drift.mul(.58))
+    const uv=vec2(strike.mul(.171).add(p.y.mul(.043)),fold.mul(.337))
+    const record=laminae?texture(laminae,uv):vec4(.15,.16,.47,.5)
+    const lee=front.y.abs().oneMinus().mul(.57).add(.43)
+    const load=lee.mul(smoothstep(.24,.77,large.r).mul(.42).add(.21))
+    const quartz=record.r.mul(load).mul(1.19).min(1)
+    const iron=record.g.mul(load).mul(.89)
+    const edge=record.b.sub(.46).mul(load)
+    const wash=smoothstep(.34,.75,large.g.mul(.61).add(grain.r.mul(.19)).add(fold.mul(1.52).sin().mul(.13)).add(.084))
+    const varnish=weather?texture(weather,vec2(strike.mul(.91),p.y.mul(.077)).add(grain.rg.mul(.042))).r:float(.5)
+    const streak=smoothstep(.55,.744,varnish.mul(.62).add(large.g.mul(.31)).add(tone.mul(.21)).add(joints.mul(.16)))
+      .mul(smoothstep(1.3,5.6,p.y)).mul(patina)
+    color=color.mul(mix(vec3(1.09,1.36,1.13),vec3(.65,.62,.87),wash.mul(patina)))
+      .mul(mix(vec3(1),vec3(.42,.52,.65),streak))
+    color=mix(color,color.mul(vec3(1.31,1.94,1.98)).add(vec3(.024,.024,.016)),quartz)
+    color=color.mul(mix(vec3(1),vec3(.73,.41,.27),iron))
+    color=color.mul(edge.mul(.58).add(1)).mul(joints.mul(-.25).add(1))
+    const shadow=smoothstep(.24,.87,ao).oneMinus()
+    color=color.mul(mix(vec3(1),vec3(1.15,.88,.95),shadow))
+    detail=detail.add(vec3(-.085,1,.04).mul(record.a.sub(.5)).mul(load).mul(.84))
   }else{
-    const vein=smoothstep(.966,.998,strata.mul(12.45).add(r.mul(1.43)).sin())
-      .mul(smoothstep(.027,.096,footprint).oneMinus()).mul(stain)
-    color=color.mul(mix(vec3(.94,.99,1.05),vec3(.48,.53,.58),joints)).add(vein.mul(.091))
+    // Irregular carbonate seams split and pinch out where two dipping
+    // planes meet. Use their screen footprint to retire subpixel veins.
+    const offset=bed.add(r.mul(.29)).add(large.g.mul(.51)).add(grain.r.mul(.068))
+    const trace=offset.mul(2.16).sin().abs()
+    const width=large.r.mul(.027).add(.006)
+    const vein=smoothstep(width,width.add(footprint.mul(2.1)).add(.019),trace).oneMinus()
+      .mul(smoothstep(.006,.053,footprint).oneMinus()).mul(stain)
+    const slick=smoothstep(.48,.93,mask.g.mul(.53).add(stain.mul(.37)).add(tone)).mul(patina)
+    const rust=smoothstep(.593,.758,large.g.mul(.4).add(grain.r.mul(.26)).add(large.r.mul(.31)).add(joints.mul(.137)))
+    color=color.mul(mix(vec3(.97,1,1.025),vec3(.68,.69,.68),joints))
+    color=mix(color,color.mul(vec3(1.35,.93,.66)),rust.mul(patina))
+    color=color.mul(mix(vec3(1),vec3(.55,.65,.68),slick)).add(vec3(.092,.091,.087).mul(vein))
+    if(pores){
+      const holes=sample(pores,.938)
+      const pit=blend(...holes).b.sub(.48)
+      const amount=smoothstep(.39,.73,large.g.mul(.51).add(grain.g.mul(.47)).add(joints.mul(.21)))
+        .mul(slick.oneMinus()).mul(patina)
+      color=color.mul(pit.mul(amount).mul(.86).add(1))
+      detail=detail.add(gradient(holes).mul(amount).mul(.81))
+    }
+    detail=detail.mul(slick.mul(-.49).add(1))
   }
-  color=color.mul(tone.mul(1.42).add(bands.mul(dry?.142:.058)).add(1).max(.2))
-  detail=detail.add(vec3(sand.gr.sub(.5),grain.b.sub(.5)).mul(.27)).add(vec3(0,1,0).mul(bands.mul(dry?.15:.057)))
+  // The last grain stays on a stable metric projection. Avoid feeding
+  // a second domain warp into the mip derivatives at a grazing angle.
+  const grit=weather?texture(weather,vec2(p.x.mul(.73).sub(p.z.mul(.96)),p.y.add(r.mul(.54))).mul(2.83)):vec4(.5)
+  const chips=grit.b.sub(.5).mul(.61).add(grit.g.sub(.5).mul(.39))
+  const value=tone.mul(dry?.91:1.32).add(chips.mul(elbe?.49:dry?.29:.56))
+  color=color.mul(value.add(bands.mul(elbe?.042:0)).add(1).max(.24))
+  detail=detail.add(vec3(sand.gr.sub(.5),chips).mul(dry?.148:.26)).add(vec3(0,1,0).mul(bands.mul(elbe?.051:0)))
   if(fractures) {
-    const strength=seam.mul(.65).add(variation.mul(1.26)).add(.16).min(1)
+    const strength=seam.mul(.65).add(variation.mul(1.26)).add(.16).min(1).mul(dry?.54:elbe?1:.76)
     const part=fractureRelief(fractures,vec3(q.x,bed.add(drift),q.z),w,strength,elbe?.045:dry?.085:.44)
     color=color.mul(part.tint)
     detail=detail.add(part.normal.mul(1.37))
@@ -640,20 +731,20 @@ export function gorgeMaterial(rock,{map,normalRoughness,weather,fractures,pores,
   let wet=float(0)
   if(!dry) {
     const damp=mask.g.mul(stain.mul(.64).add(.16)).mul(patina)
-    wet=waterDistance?smoothstep(.016,.229,attribute('waterDistance','float').add(tone.mul(.148))).oneMinus().max(damp):damp
+    wet=waterDistance?smoothstep(.017,elbe?.213:.41,attribute('waterDistance','float').add(tone.mul(.19)).add(drift)).oneMinus().max(damp):damp
     const soil=mask.a.mul(.74).add(mask.r.mul(.32)).add(n.y.mul(.29))
     moss=smoothstep(.54,.779,soil.add(grain.g.mul(.24)).add(sand.g.mul(.17)).add(tone.mul(.78)))
       .mul(wet.oneMinus()).mul(patina).mul(elbe?.88:.51)
-    const green=mix(vec3(.021,.036,.014),vec3(.088,.108,.031),smoothstep(.29,.65,variation))
+    const green=mix(vec3(.022,.035,.012),vec3(.115,.148,.037),smoothstep(.29,.65,variation))
     color=mix(color,green.mul(grain.b.mul(1.46).add(.36)),moss)
-    color=color.mul(wet.mul(-.39).add(1))
+    color=color.mul(wet.mul(elbe?-.32:-.36).add(1))
     rough=mix(rough,float(.266),wet)
   }
   const perturb=rotate(detail,local,world)
   const tangent=perturb.sub(n.mul(perturb.dot(n)))
   mat.normalNode=cameraViewMatrix.transformDirection(n.add(tangent.mul(moss.mul(-.46).add(1))).normalize())
-  mat.colorNode=color.mul(ao.mul(.59).add(.46))
-  mat.aoNode=ao.mul(.79).add(.21)
+  mat.colorNode=color.mul(ao.mul(dry?.45:.43).add(dry?.59:.617))
+  mat.aoNode=ao.mul(.74).add(.26)
   mat.roughnessNode=rough.add(moss.mul(.24)).clamp(.19,1)
   const channel={moisture:wet,moss,accessibility:ao,grain:variation,joints:crack,roughness:rough}
   if(Object.hasOwn(channel,debug))mat.outputNode=vec4(vec3(channel[debug]),1)

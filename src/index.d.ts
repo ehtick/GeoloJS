@@ -107,7 +107,7 @@ export interface Input extends Geology {
   terrain?:Terrain; exclude?:XZ[][]; pieces?:Stone[]; sections?:Section[]; cliff?:Cliff; linings?:Lining[]
 }
 export type FormationKind='arch'|'landform'|'basalt'|'concretion'|'hoodoo'|'tsingy'|'tufa'
-export type FormationForm='tafoni'|'fold'|'graniteTor'|'talus'|'pavement'|'mesa'|'seaStack'|'gate'|'bridge'|'seaArch'|'organ'|'rosette'|'causeway'|'whole'|'split'|'trovant'|'spires'|'goblins'|'chimneys'|'mushroom'|'corridor'|'maze'|'blade'|'lump'|'pillar'|'ledge'
+export type FormationForm='tafoni'|'fold'|'graniteTor'|'talus'|'pavement'|'mesa'|'seaStack'|'rocheMoutonnee'|'potholes'|'gate'|'bridge'|'seaArch'|'organ'|'rosette'|'causeway'|'whole'|'split'|'trovant'|'spires'|'goblins'|'chimneys'|'mushroom'|'corridor'|'maze'|'blade'|'lump'|'pillar'|'ledge'
 export interface FormationOptions {
   kind?:FormationKind; form?:FormationForm; seed?:number; id?:string; lod?:Tier; size?:XYZ
   /** Metres of closed rock below the ground. */
@@ -298,6 +298,22 @@ export interface GorgeSection {
   /** Interleaved global wall and fallen block vertex IDs in rock. */
   fracture?:{side:'left'|'right';pairs:Uint32Array}
 }
+export interface GorgeHit {
+  /** Metres from the origin. Direction need not be normalized. */
+  distance:number
+  point:XYZ
+  /** Geometric normal in winding order, even when hit from below. */
+  normal:XYZ
+  /** The rock range ID or 'bed'. */
+  part:string
+  /** Triangle number in the full rock or bed index buffer. */
+  triangle:number
+}
+export interface GorgeQuery {
+  raycast(origin:Readonly<XYZ>,direction:Readonly<XYZ>,maxDistance?:number):GorgeHit|null
+}
+/** Retains section buffers. Rebuild when replacing or editing that section. */
+export function createGorgeQuery(section:GorgeSection):GorgeQuery
 export interface GorgeResult {
   sections:GorgeSection[]; changed:string[]; removed:string[]
   metrics:Result['metrics']

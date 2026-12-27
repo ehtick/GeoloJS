@@ -23,7 +23,12 @@ export function channel({a,b,field}) {
       const dist=Math.abs(d-center)/radius
       const bank=rise(.56,1.39,dist+.33*bars)
       const apron=rise(.57,1.25,Math.abs(d)/(c.width*.5))
-      const h=(dry?.024:alpine?-.48:-.184)+bank*(dry?.028:.32)+.41*apron+.14*bars+.066*grain
+      // Exposed alluvium tapers towards the centre of a dry wash. On
+      // the wet sites let broad shelves interrupt the V-shaped banks.
+      const shelf=rise(.41,1.08,dist+.62*sway+.12*grain)*(1-apron)
+      const bar=rise(.21,.76,noise.value3(x*.23+3,17,z*.39+4))
+      const h=(dry?.017:alpine?-.47:-.178)+bank*(dry?.018:.29)+apron*(dry?.264:.384)
+        +(dry?.078:.13)*bars+.051*grain+shelf*bar*(dry?.053:alpine?.35:.138)
       const wet=dry?0:rise(.178,-.053,h)
       const rgb=dry?[.43,.235,.133]:alpine?[.136,.16,.149]:[.186,.133,.085]
       const stain=(1-.48*wet)*(.88+.47*bars+.22*grain)

@@ -1,5 +1,5 @@
 import * as T from 'three/webgpu'
-import {attribute,texture,vec3,positionWorld} from 'three/tsl'
+import {Fn,attribute,texture,vec2,vec3,positionWorld} from 'three/tsl'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {mesh} from '../src/three.js'
 import {visibleIndices} from '../src/buried.js'
@@ -57,6 +57,23 @@ controls.minDistance=.5
 controls.maxDistance=70
 scene.background=new T.Color(0x9caea7)
 scene.fog=new T.FogExp2(0xd2d8ca,.021)
+// A 3 x 3 tent in light space. Each axis blends the [1,2,1] taps
+// of two neighbouring texels. Combine the two left and the two right
+// weights into bilinear lookups, for four depth comparisons in total.
+// The pattern stays on the stone while the eye moves past it.
+const sunFilter=Fn(({depthTexture,shadowCoord,shadow})=>{
+  const size=vec2(shadow.mapSize.x,shadow.mapSize.y)
+  const p=shadowCoord.xy.mul(size).sub(.5),t=p.fract()
+  const origin=p.floor().add(.5)
+  const left=t.mul(-2).add(3),right=t.mul(2).add(1)
+  const a=origin.sub(t.oneMinus().div(left)).div(size)
+  const b=origin.add(1).add(t.div(right)).div(size)
+  const tap=(x,y)=>texture(depthTexture,vec2(x,y)).compare(shadowCoord.z)
+  const lo=tap(a.x,a.y).mul(left.x).add(tap(b.x,a.y).mul(right.x))
+  const hi=tap(a.x,b.y).mul(left.x).add(tap(b.x,b.y).mul(right.x))
+  return lo.mul(left.y).add(hi.mul(right.y)).mul(1/16)
+})
+
 const sun=new T.DirectionalLight(0xffebd3,3.46)
 const rim=new T.DirectionalLight(0xc8e1ff,1.42)
 rim.position.set(-5.3,6.1,-8.7)
@@ -64,6 +81,7 @@ scene.add(rim)
 sun.position.set(-7,10,5)
 sun.castShadow=true
 sun.shadow.mapSize.set(2048,2048)
+sun.shadow.filterNode=sunFilter
 sun.shadow.normalBias=.006
 sun.shadow.bias=-.000015
 sun.shadow.autoUpdate=false
@@ -154,17 +172,12 @@ function draw(time) {
       sun.shadow.needsUpdate=true
     }else if(motion.walk){
       const u=t-Math.sin(t*2*Math.PI)*.34/(2*Math.PI)
-      walk(motion.from+(motion.to-motion.from)*u,true)
+      walk(motion.from+(motion.to-motion.from)*u,!motion.highlight)
     }else if(motion.highlight){
-      // A slow inspection, only during user-initiated highlights. The slider
-      // demonstration never writes the user's position or browser history.
+      // A gentle orbit around the selected study, eased at each end.
       const progress=t*t*(3-2*t)
-      camera.position.copy(motion.from).sub(controls.target).applyAxisAngle(camera.up,progress*.115)
-        .multiplyScalar(1-.087*progress).add(controls.target)
-      if(section){
-        const pct=Math.round(state.pull*(.5+.5*Math.cos(t*2*Math.PI)))
-        if(separation.valueAsNumber!==pct){separation.value=pct;refit()}
-      }
+      camera.position.copy(motion.from).sub(controls.target).applyAxisAngle(camera.up,progress*motion.turn)
+        .multiplyScalar(1-motion.advance*progress).add(controls.target)
     }else if(motion.eye) {
       const u=t-Math.sin(t*2*Math.PI)*.42/(2*Math.PI)
       motion.eye.getPoint(u,camera.position)
@@ -229,6 +242,7 @@ function setMotion(active){
   button.setAttribute('aria-pressed',String(active))
   const gate=state.view==='cabinet'&&state.kind==='arch'
   button.title=active?(motion?.fall?'Finish the rockfall':'Stop camera tour'):state.view==='gorge'?'Walk along the gorge':gate?'Travel through the arch':'Play a short camera tour'
+  button.setAttribute('aria-label',button.title)
   button.querySelector('span').textContent=active?'Stop':state.view==='gorge'?'Walk':'Tour'
 }
 function stop(){
@@ -236,10 +250,6 @@ function stop(){
     world?.userData.release?.(1)
     sun.shadow.needsUpdate=true
     invalidate()
-  }
-  if(motion?.highlight&&section&&separation.valueAsNumber!==state.pull){
-    separation.value=state.pull
-    refit()
   }
   motion=null
   setMotion(false)
@@ -255,8 +265,27 @@ function replay(frameFall=true){
   setMotion(true)
   invalidate()
 }
-function present(){
-  motion=state.view==='gorge'?{highlight:true,walk:true,from:state.walk,to:Math.min(state.walk+17,100)}:{highlight:true,from:camera.position.clone()}
+function exhibit(item){
+  const pole=world?.getObjectByName('2 m survey pole')
+  if(pole){
+    pole.visible=!item
+    sun.shadow.needsUpdate=true
+  }
+  if(item&&state.view==='gorge')walk(state.walk,item)
+  if(item&&state.view==='cabinet'){
+    // Start from the same framing on re-entry, even after a close inspection.
+    reset()
+    const inset=camera.aspect>1.17?(state.variant==='potholes'?.94:.92):1
+    camera.position.sub(controls.target).multiplyScalar(inset).add(controls.target)
+    controls.update()
+  }
+  invalidate()
+}
+function present(item,remaining,fraction){
+  const duration=Math.max(300,remaining-170)
+  motion=state.view==='gorge'?
+    {highlight:true,walk:true,duration,from:state.walk,to:Math.max(state.walk,item.to)}:
+    {highlight:true,duration,from:camera.position.clone(),turn:item.turn*fraction,advance:.082*fraction}
   invalidate()
 }
 function turnSection() {
@@ -433,11 +462,13 @@ async function material(rock) {
   const occlusion=state.view!=='field'&&!params.has('legacy')
   const sourceCoordinates=(wild||cabinet||state.view==='stones'||(state.view==='cut'&&state.rock==='sandstone'&&state.form==='wall'))&&!params.has('legacy')
   const sandstone=rock==='sandstone'||rock==='gohrisch'
-  const formation=sandstone&&(wild||state.view==='cut')?state.form:'wall'
+  const bench=cabinet&&['rocheMoutonnee','potholes'].includes(state.variant)
+  const formation=bench||cabinet&&state.variant==='organ'?state.variant:sandstone&&(wild||state.view==='cut')?state.form:'wall'
   const waterline=cabinet?cases[state.kind].forms[state.variant].water??null:wild?-.09:null
+  const pools=cabinet&&state.variant==='potholes'
   const finish=cabinet||params.has('legacy')?'':state.surface
   const arch=cabinet&&state.kind==='arch',landform=cabinet&&state.kind==='landform'
-  const key=[rock,wild,waterline,cabinet,arch,landform,occlusion,sourceCoordinates,formation,finish].join('/')
+  const key=[rock,wild,waterline,pools,cabinet,arch,landform,occlusion,sourceCoordinates,formation,finish].join('/')
   if(!materials.has(key)) materials.set(key,(async()=>{
     const joints=occlusion&&(!cabinet||arch||landform&&['sandstone','limestone'].includes(rock))&&(formation==='wall'||rock==='gohrisch')
     const fissures=(joints||landform)&&!finish?loadField('fractures',768):null
@@ -454,23 +485,54 @@ async function material(rock) {
     ])
     const erosion=normalHeight?{normalHeight,tile:rock==='gohrisch'?.72:1,strength:{granite:.65,basalt:.5,concretion:.34,badland:.62,karst:.5}[rock]??(rock==='gohrisch'?1.14:.89),
       stochastic:occlusion&&params.has('stochastic')}:null
-    const mat=stoneMaterial(rock,{strength:landform?.82:cabinet?{basalt:.4,karst:.35}[rock]??.55:.87,map,normalRoughness,weather,erosion,waterline,
+    const mat=stoneMaterial(rock,{strength:landform?.82:cabinet?{basalt:.4,karst:.35}[rock]??.55:.87,map,normalRoughness,weather,erosion,waterline,waterDistance:pools||null,
       tile:scans&&sandstone?2.38:undefined,faceScan:scans&&sandstone,
-      moss:landform?({basalt:.65,karst:.55,granite:.77,limestone:.27}[rock]??0):cabinet?({gohrisch:.87,sandstone:.035,limestone:.34,basalt:.52,karst:.3,concretion:.5,tufa:.4}[rock]??0):wild?(rock==='gohrisch'?.52:.94):occlusion?0:.32,debug:params.get('debug'),occlusion,sourceCoordinates,
+      moss:bench?(pools?.27:.24):landform?({basalt:.65,karst:.55,granite:.77,limestone:.27}[rock]??0):cabinet?({gohrisch:.87,sandstone:.035,limestone:.34,basalt:.52,karst:.3,concretion:.5,tufa:.4}[rock]??0):wild?(rock==='gohrisch'?.52:.94):occlusion?0:.32,debug:params.get('debug'),occlusion,sourceCoordinates,
       fractures,joints,formation,laminae:rock==='sandstone'?laminae:null})
+    // Narrow gaps between neighbouring columns have little sky. Protect
+    // them from the studio fill using the baked per-vertex visibility.
+    if(cabinet&&occlusion&&!arch)mat.colorNode=mat.colorNode.mul(attribute('visibility','float').mul(.46).add(.55))
     return arch?crownMaterial(mat,weather,rock):mat
   })().catch(error=>{materials.delete(key);throw error}))
   return materials.get(key)
 }
+// The viewer owns its meshes, including all their attributes. In Three
+// r185 a geometry first drawn into the shadow map releases just that
+// pass's attributes. Reclaim any later streams still tracked by r185.
+// Keep the compatibility check here, out of the library and its adapters.
+function releaseGeometry(geo){
+  geo.dispose()
+  const tracked=renderer.info.memoryMap
+  if(!tracked?.size)return
+  for(const a of Object.values(geo.attributes)){
+    if(!tracked.has(a))continue
+    a.dispose?.()
+    if(T.REVISION==='185'&&tracked.has(a))renderer._attributes?.delete?.(a)
+  }
+}
 function dispose(root) {
   if(!root)return
+  if(root.userData.gorge)scene.backgroundNode=null
   scene.remove(root)
+  const retired=new Set()
   root.traverse(m=>{
     if(!m.isMesh)return
-    m.geometry.dispose()
-    m.userData.stable?.dispose()
-    if(!m.userData.shared){m.material.map?.dispose();m.material.dispose()}
+    releaseGeometry(m.geometry)
+    if(m.userData.stable)releaseGeometry(m.userData.stable)
+    if(!m.userData.shared)m.material.map?.dispose()
+    retired.add(m.material)
   })
+  // Release per-object uniforms even when retaining a reusable material
+  // and its texture maps. Dispose a shared material once per outgoing view.
+  for(const mat of retired)mat.dispose()
+}
+function swapMaterial(items,material){
+  const retired=new Set()
+  for(const m of items)if(m.material!==material){
+    retired.add(m.material)
+    m.material=material
+  }
+  for(const old of retired)old.dispose()
 }
 async function legacy() {
   const centerline=[[-5,-1],[5,-1],[5,1],[-5,1]].map(([x,z])=>({x,z}))
@@ -515,8 +577,10 @@ async function canyon(token){
   weatherReady??=loadField('weather',512).then(tile=>{weather=tile})
   if(!materials.has(key))materials.set(key,(async()=>{
     if(params.has('raw'))return new T.MeshStandardMaterial({vertexColors:true,roughness:.92})
-    const [[map,normalRoughness,pores],fractures]=await Promise.all([loadMaps(rock),loadField('fractures',768),weatherReady])
-    return gorgeMaterial(rock,{map,normalRoughness,pores,weather,fractures,
+    const [[map,normalRoughness,pores],fractures,laminae]=await Promise.all([
+      loadMaps(rock),loadField('fractures',768),rock==='sandstone'?loadField('beds',768):null,weatherReady
+    ])
+    return gorgeMaterial(rock,{map,normalRoughness,pores,weather,fractures,laminae,
       faceScan:scans&&rock!=='limestone',waterDistance:true,debug:params.get('debug')})
   })().catch(error=>{materials.delete(key);throw error}))
   const [ready,mat,aggregate]=await Promise.all([prepareGorge(state,token),materials.get(key),prepareAggregate(rock),graphics,weatherReady])
@@ -532,8 +596,8 @@ async function canyon(token){
   }
   const opening=world?.userData.gorge?.rockfall===false&&ready.plan.rockfall&&!needsFraming
   const next=gorgeStage(ready,{mat,aggregate,weather,camera,invalidate,report,fail,live:()=>token===revision})
-  gorgeLighting({sun,rim,skyLight,scene},ready.plan)
   dispose(world)
+  gorgeLighting({sun,rim,skyLight,scene},ready.plan)
   world=next
   scene.add(next)
   surfaceSettled=true
@@ -565,7 +629,6 @@ async function survey(token){
   Object.assign(sun.shadow.camera,{left:-range,right:range,top:range,bottom:-range,near:.1,far:90})
   sun.shadow.camera.updateProjectionMatrix()
   sun.shadow.needsUpdate=true
-  sun.shadow.radius=bank?1.34:2.5
   sun.shadow.normalBias=bank?.012:.003
   sun.target.position.set(0,bank?2:1,0)
   const coast=bank&&state.bank==='chalk'
@@ -710,7 +773,7 @@ async function build(home=false,waitForSurface=true) {
       if(cabinet&&state.kind==='arch'){
         crownCover(cell,m.geometry,plan.seed,state.variant)
       }
-      if(cabinet&&(state.variant==='seaArch'||state.variant==='seaStack'))m.layers.set(1)
+      if(cabinet&&['seaArch','seaStack','potholes'].includes(state.variant))m.layers.set(1)
       if(view==='outcrop'&&cell.ranges) {
         m.layers.set(1)
         // Fill depth before shading the terrain behind the wall.
@@ -732,7 +795,6 @@ async function build(home=false,waitForSurface=true) {
     Object.assign(sun.shadow.camera,{left:-range,right:range,top:range,bottom:-range,near:.1,far:90})
     sun.shadow.camera.updateProjectionMatrix()
     sun.shadow.needsUpdate=true
-    sun.shadow.radius=view==='stones'?4:2.1
     sun.target.position.set(0,0,field?-6:0)
     sun.position.set(view==='cut'?10:11.9,10.15,view==='cut'?-9:7.85).multiplyScalar(field?2:1)
     const studio=view==='stones'||view==='cut'
@@ -751,23 +813,24 @@ async function build(home=false,waitForSurface=true) {
     if(cabinet) {
       // Low raking light reads the relief. The cool rim separates dark
       // basalt from the horizon.
-      sun.position.set(-9.8,8.1,6.9);sun.intensity=3.9
-      rim.position.set(7.2,5.1,-7.4);rim.intensity=state.kind==='basalt'?2.6:1.5
-      skyLight.intensity=1.95;skyLight.color.set(0xd6e4f5);skyLight.groundColor.set(0x9b948d)
+      sun.position.set(-7.2,6.45,3.8);sun.intensity=4.18
+      rim.position.set(4.5,4.8,-7.42);rim.intensity=state.kind==='basalt'?3.19:2.49
+      skyLight.intensity=1.49;skyLight.color.set(0xd6e4f5);skyLight.groundColor.set(0x9c9088)
       if(state.kind==='landform'){
-        sun.position.set(-7.8,9.43,5.4)
-        sun.intensity=3.64
-        rim.intensity=2.24
-        skyLight.intensity=2.28
-        skyLight.groundColor.set(0xb9a993)
+        sun.position.set(-7.55,7.36,3.86)
+        sun.intensity=4.07
+        rim.intensity=2.86
+        skyLight.intensity=1.67
+        skyLight.groundColor.set(0xb4a38d)
       }
       if(state.kind==='arch'){
         // Reflected daylight reaches the underside from the pale ground.
         const gate=state.variant==='gate'
         skyLight.intensity=gate?2.82:2.08
         skyLight.groundColor.set(gate?0xeed7bd:0xc2bdb2)
-        rim.position.set(6.7,gate?-8.1:2.49,-8.7)
-        rim.intensity=gate?3.11:1.28
+        sun.position.set(-9.1,8.17,6.06)
+        rim.position.set(6.7,gate?-8.1:3.47,-8.7)
+        rim.intensity=gate?3.11:1.8
         sun.intensity=gate?3.43:3.64
       }
     }
@@ -776,6 +839,10 @@ async function build(home=false,waitForSurface=true) {
     if(stage){
       scene.fog=new T.Fog(0x84919b,camera.aspect<1.1?20:12.1,38)
       scene.background.set(0xa6b6bf)
+    }
+    if(gallery.active){
+      const pole=next.getObjectByName('2 m survey pole')
+      if(pole)pole.visible=false
     }
     dispose(world)
     world=next;scene.add(next)
@@ -801,7 +868,7 @@ async function build(home=false,waitForSurface=true) {
       finalSurface=maps.then(({full,error})=>{
         if(!current())return
         if(error)throw error
-        for(const item of rockMeshes)item.material=full
+        swapMaterial(rockMeshes,full)
         if(view==='outcrop')tintGravel(next,full,rock)
         surfaceSettled=true
         canvas.dataset.surface='full'
@@ -909,9 +976,10 @@ function remember(){
   const url=studyURL(location.href,state)
   if(url.href!==location.href)history.pushState(null,'',url)
 }
-const walk=walkControls({canvas,camera,controls,state,current:()=>displayed===revision?world?.userData:null,stop,invalidate,remember})
 const editor=lineEditor({camera,canvas,state,current:()=>displayed===revision?world:null,select,invalidate,stop})
-const gallery=browseStudies({state,select,stop,present})
+const gallery=browseStudies({state,select,stop,present,exhibit})
+// Pause the tour on W and S before the walk handler consumes those keys.
+const walk=walkControls({canvas,camera,controls,state,current:()=>displayed===revision?world?.userData:null,stop,invalidate,remember})
 function select(next,fromHistory=false) {
   const keys=Object.keys(next).filter(key=>next[key]!==state[key])
   if(!keys.length)return
@@ -957,11 +1025,11 @@ function updateGuide(){
   $('#tip').textContent=hint[view]
   const walking=view==='gorge'
   $('#drag-label').textContent=walking?'Look':'Rotate'
-  $('#drag-tip').textContent=walking?'Drag to turn your head.':slab?'Drag the wall.':'Drag the rock.'
+  $('#drag-tip').textContent=(walking?'Drag to turn your head.':slab?'Drag the wall.':'Drag the rock.')+' With the scene focused, press Shift and an arrow key.'
   $('#scroll-label').textContent=walking?'Walk':'Zoom'
-  $('#scroll-tip').textContent=walking?'Scroll, press W or S, or use Walk.':'Scroll or pinch.'
-  canvas.setAttribute('aria-label',walking?'Walk through the gorge. Drag to look around. Scroll or press W and S to move.':
-    'Interactive rock study. Drag to rotate and scroll or pinch to zoom.')
+  $('#scroll-tip').textContent=walking?'Scroll, press W or S, or use Walk.':'Scroll, pinch or press + and − in the scene.'
+  canvas.setAttribute('aria-label',walking?'Walk through the gorge. Drag or use Shift and arrow keys to look around. Scroll or press W and S to move.':
+    'Interactive rock study. Drag or use Shift and arrow keys to rotate. Scroll, pinch or use plus and minus to zoom.')
   $('.hint span').classList.toggle('slab-hint',slab)
   $('.hint span').firstChild.textContent=view==='gorge'?'Drag to look around ':slab?'Drag slab to move ':'Drag to rotate '
   $('.hint span').lastChild.textContent=view==='gorge'?' Scroll to walk':slab?' Drag wall to rotate':' Scroll to zoom'
@@ -1003,7 +1071,7 @@ async function changeSurface(){
   try {
     const mat=await material(state.rock)
     if(!current())return
-    for(const item of target.children)if(item.userData.ranges)item.material=mat
+    swapMaterial(target.children.filter(item=>item.userData.ranges),mat)
     tintGravel(target,mat,state.rock)
     surfaceTitle()
     canvas.dataset.surface='full'
@@ -1083,6 +1151,24 @@ $('#move').onclick=()=>{
   setMotion(true)
   invalidate()
 }
+// Plain arrows browse examples. Keyboard inspection stays on the canvas
+// and never consumes shortcuts intended for a slider, editor or browser.
+canvas.addEventListener('keydown',e=>{
+  if(state.view==='gorge'||displayed!==revision||e.metaKey||e.ctrlKey||e.altKey||e.defaultPrevented)return
+  const rotate=e.shiftKey&&e.key.startsWith('Arrow')
+  if(!rotate&&!['+','=','-'].includes(e.key))return
+  e.preventDefault()
+  stop()
+  const orbit=new T.Spherical().setFromVector3(camera.position.clone().sub(controls.target))
+  if(rotate){
+    if(e.key==='ArrowLeft'||e.key==='ArrowRight')orbit.theta+=e.key==='ArrowLeft'?-.13:.13
+    else orbit.phi+=e.key==='ArrowUp'?-.1:.1
+    orbit.makeSafe()
+  }else orbit.radius*=e.key==='-'?1.13:1/1.13
+  camera.position.setFromSpherical(orbit).add(controls.target)
+  controls.update()
+  invalidate()
+})
 controls.addEventListener('change',invalidate)
 controls.addEventListener('start',stop)
 const layout=new ResizeObserver(()=>{if(ready)resize()})

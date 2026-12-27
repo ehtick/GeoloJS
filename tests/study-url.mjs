@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {examples,exampleIndex,selection,highlightCount,randomStudies} from '../demo/examples.js'
+import {examples,exampleIndex,selection,worldTour,randomStudies} from '../demo/examples.js'
 import {bankPlan} from '../demo/banks.js'
 import {readStudy,studyURL} from '../demo/study-url.js'
 
@@ -47,7 +47,7 @@ test('Sharing restores choices under a project path and preserves unrelated flag
 test('The gallery cycles every real example once, preserving seed and quality across links',()=>{
   let state=read('seed=874&lod=mid')
   const ids=new Set()
-  assert.ok(highlightCount>1&&highlightCount<examples.length)
+  assert.ok(worldTour.length>1&&worldTour.length<examples.length)
   for(const [i,example] of examples.entries()){
     assert.ok(example.title&&example.group)
     ids.add(example.key)
@@ -117,4 +117,25 @@ test('Random visits all examples once, changes the seed and restores the chosen 
     Object.assign(state,pick(state))
     assert.ok(!examples[exampleIndex(state)].patch.surface)
   }
+})
+
+test('the world tour uses distinct geology studies and keeps the visitor’s seed and quality',()=>{
+  const keys=new Set(),state=read('seed=9347&lod=mid')
+  for(const stop of worldTour){
+    const {example,region,note}=stop
+    assert.ok(example&&region&&note)
+    assert.ok(['cabinet','gorge'].includes(example.patch.view))
+    assert.ok(!keys.has(example.key))
+    keys.add(example.key)
+    Object.assign(state,selection(example,state))
+    if(stop.walk!==undefined){
+      assert.ok(stop.to>stop.walk&&stop.to<=100)
+      state.walk=stop.walk
+    }
+    const restored=readStudy(studyURL(base,state).searchParams)
+    assert.equal(examples[exampleIndex(restored)].key,example.key)
+    assert.equal(restored.seed,9347)
+    assert.equal(restored.lod,'mid')
+  }
+  for(const key of ['gorge-saxony','gorge-alpine','gorge-slot','potholes','rocheMoutonnee'])assert.ok(keys.has(key))
 })

@@ -97,6 +97,52 @@ function hollows(hash,s,h,warp) {
   return cavity
 }
 
+// Unequal faults across massive limestone. Interpolate two planes only
+// close to their common break. Vary damage along strike, so a joint can
+// open at the foot and disappear into the wall above it.
+function fault(hash,u,v,pitch,key) {
+  const x=u/pitch,k=Math.round(x)
+  const d=(x-k-.54*(hash(k,key,27)-.5))*pitch
+  const gap=.224+.217*hash(k,key,13)
+  const run=v/(2.7+hash(k,key,20)*4.8)+hash(k,key,40)
+  const open=rise(.43,.11,Math.abs(run-Math.round(run)))
+  const face=i=>1.29*(hash(i,key,51)-.5)+(hash(i,key,3)-.5)*.81*(x-i-.5)
+  const t=rise(-gap,gap*.69,d)
+  const notch=ridge(d,gap*1.35)*(.09+.91*open)
+  return {plane:mix(face(k-1),face(k),t),notch}
+}
+
+// A dry passage is carved by overlapping sweeps. Each scoop has a
+// different height, lean and radius. Its centre slides sideways as the
+// stream cuts down. The cubic shoulder goes to zero before a neighbour
+// drops out of the three-cell window.
+function sweeps(hash,u,h,key) {
+  const pitch=3.63,index=Math.round(u/pitch)
+  let depth=0,stain=0
+  for(let i=index-1;i<=index+1;i++){
+    const x=u-pitch*(i+.64*(hash(i,key,0)-.5))
+    const y=h-.52-3.6*hash(i,key,1)
+    const v=y/(2.58+hash(i,key,2)*3.94)
+    const radius=1.22+1.47*hash(i,key,3)
+    const axis=x+(hash(i,key,4)-.5)*1.38*Math.sin(v*2.8)+.28*Math.sin(v*4.86+.8)
+    const d=axis/radius
+    const lobe=rise(1,0,d*d+v*v)
+    const lip=rise(1,0,((axis+.81*radius)/(1.46*radius))**2+(v+.19)**2)
+    const fade=rise(1.5,1.05,Math.abs(u/pitch-i))
+    depth+=((.56+hash(i,key,5)*.82)*lobe-.53*lip)*fade
+    stain+=lobe*fade*(.46+.47*hash(i,key,6))
+  }
+  return {depth,stain}
+}
+
+// Soft stops retain the model's clearance bounds without clipping a
+// deeply eroded alcove to a flat surface.
+function relief(d) {
+  if(d<-.56)return -.83+.27/(1+(-.56-d)/.27)
+  if(d>1.17)return 1.53-.36/(1+(d-1.17)/.36)
+  return d
+}
+
 export function field(seed,material){
   const noise=createVolumeNoise((stream(seed,'gorge','mass')()*4294967296)>>>0)
   const {fbm2,fbm3,value3:n}=noise
@@ -121,46 +167,59 @@ export function field(seed,material){
     const fleck=n(x*6.2,y*5.7,z*6.2)-.5
     const low=fbm3(x*.34-7,y*.23,z*.34,2)
     const bed=alpine?y-.44*x+.23*z+1.15*Math.sin(z*.17+.16*x)
-      :dry?sediment(x,y,z)+.19*Math.sin(.53*s+.63*y):elbeBed(x,y,z)
+      :dry?sediment(x,y,z)+.19*Math.sin(.43*s+.49*y):elbeBed(x,y,z)
     const stratum=bed+.047*a+shift+.016*w
     const warp=.102*a+.036*w+.139*low
-    const major=plate(hash,s+(alpine?.34:.068)*y+warp,y,alpine?2.16:2.44,1)
-    const minor=plate(hash,b-(alpine?.28:.12)*y+.73*warp,y,alpine?1.38:1.75,2)
-    const joint=Math.max(major.notched,minor.notched*.81)
-    const panels=.69*major.face+.42*minor.face
     const vein=n(.56*x+40,.21*y,.56*z)
     const flow=rise(.32,.75,vein+.17*w)
     const toe=rise(2.4,.28,h)
-    let cut,ledge,depth,blush,oxide
+    let cut,ledge,joint,depth,blush,oxide
     if(alpine) {
-      // Massive dipping beds, crossing oblique faults and concave scours.
-      const slice=plate(hash,stratum+.076*w+.064*low,s,1.97,16)
-      ledge=slice.notched
-      const r=h-.39-.41*shoulder-.19*a
-      cut=(.37+.65*flow)*ridge(r,.74+.16*a)+.24*ridge(r-1.68,.37)*flow
-      const facet=clamp(.3*low+.13*a,-.14,.19)
-      depth=.54*tower+.77*panels+.62*slice.face+facet+.062*w
-        +.28*ledge+.49*joint+cut-.23*rise(2,5,h)
-      blush=rise(.03,.46,low+.18*a+.31*toe)
-      oxide=.15*ledge
+      // The broad bedding and two independent fault sets keep their dip
+      // across the river. Flow rounds the lower few metres only.
+      const dip=fault(hash,stratum+.17*low+.053*a,s,2.92,16)
+      const block=fault(hash,s+.51*y+.61*low+warp,b+.74*y,3.83,11)
+      const cross=fault(hash,b-.94*y-.26*low+.68*warp,s,4.52,12)
+      const shelf=rise(.38,.84,vein+.46*low)
+      joint=Math.max(block.notch,cross.notch*.76)
+      ledge=dip.notch
+      const bowl=n(.236*x+37,.388*y+.7,.314*z+18)
+      const rolled=rise(3+.74*low,.18,h)
+      const lip=h-.33-.62*shoulder-.19*a-.37*tower
+      const polish=ridge(lip,.86+.53*bowl)
+      cut=polish*(.26+.73*rise(.16,.76,bowl+.26*low))+.48*shelf*ridge(lip-1.54-.37*low,.82)
+      const wedge=Math.max(block.plane*.91+.23*low,cross.plane*.83-.15-.17*dip.plane)
+      const broken=1.03*wedge+.93*dip.plane+.41*ledge+.32*joint
+      const face=.56*tower+.36*low+.124*a+.068*w-.32
+      depth=face+broken*(1-.42*rolled)+.61*(bowl-.5)*rolled+cut-.12*rise(2,7,h)
+      blush=rise(-.24,.56,low+.25*a+.34*rolled-.42*dip.plane)
+      oxide=.24*ledge+.26*shelf
     }else if(dry){
-      // A hard red cap breaks into short piers above sweeping pale lenses.
-      const k=stratum+.175*Math.sin(stratum*2.13)+.29*tower
-      const slice=plate(hash,k,s,1.27,5)
-      ledge=slice.notched
-      const arc=Math.sin(.66*s+.74*y+.92*low)
-      const sweep=rise(-.42,.51,low+shoulder*.61+flow*.45)
-      cut=ridge(h-.69-.42*low,.84)*(.37+.39*flow)+.17*ridge(slice.edge+.22,.16)*flow*slice.weight
-      depth=.49*tower+.32*low+.59*arc*(.54+.7*toe)*sweep+.73*panels*(1-.64*sweep)
-        +.32*slice.face+.086*a+.034*w+.19*ledge+.32*joint+cut-.11
-      // Wind-packed sand rounds small fins where the buried toe comes
-      // back through the floor. Keep the wide sweep of the former channel.
-      const foot=.41*tower+.29*low+.43*arc*sweep+.19*panels
-        +(.37+.17*flow)*ridge(h-.55-.21*low,1.14)-.117
-      depth=mix(foot,depth,rise(.25,1.59,h))
-      blush=rise(.13,.25,Math.sin(stratum*2.51+.7*a)*.28+.17*low)*rise(.19,.62,flow+.17)
-      oxide=.37*ledge+.28*rise(.27,.63,vein)
+      // Low frequency bulges survive reduction. Long, arcuate hollows
+      // enclose the wash, with rare splits that open above the scour zone.
+      const along=-.92*z+.39*x,sideKey=sign<0?62:93
+      const swing=.94*(n(x*.19+2,y*.28-.71,z*.19+9)-.5)+.13*low
+      const scour=sweeps(hash,along+.26*y+swing,h+.23*low,sideKey)
+      const rub=n(x*.28-5,y*.41+.137*s,z*.23+21)
+      const rock=plate(hash,s+.29*swing-.16*y+.24*low,y,4.82,32)
+      const crest=rise(.91,4.84,h+.83*low)
+      joint=rock.notched*crest
+      const course=stratum+.51*Math.sin(.387*s-.21*y)+.51*low
+      ledge=.34*ridge(course-2.67,.43)+.55*ridge(course-5.31,.32)
+      const lip=h-.63-.71*low-.34*tower-.37*shoulder
+      cut=(.16+.42*rub)*ridge(lip,.92+.43*rub)+.49*scour.stain
+      const body=1.02*(rub-.5)+.61*low+.81*tower-.18
+      depth=body+.94*scour.depth+cut-.19*scour.stain+.043*a+.011*w
+        +crest*(.41*rock.face+.147*joint+.096*ledge)
+      const buried=.34*tower+.23*low+.21*scour.depth-.18
+      depth=mix(buried,depth,rise(-.11,1.31,h))
+      blush=rise(.24,.81,rub-.22*low+.26*shoulder+.25*toe)
+      oxide=rise(.16,.72,vein-.28*scour.stain+.38*low)
     }else{
+      const major=plate(hash,s+.068*y+warp,y,2.44,1)
+      const minor=plate(hash,b-.12*y+.73*warp,y,1.75,2)
+      joint=Math.max(major.notched,minor.notched*.81)
+      const panels=.69*major.face+.42*minor.face
       // Elbe clusters. Wide rounded cheeks, a hard double bench and lenses
       // of soft sandstone that merge into a scalloped, washed-out foot.
       const k=stratum+.063*Math.sin(2.11*stratum)+.12*low
@@ -173,23 +232,28 @@ export function field(seed,material){
       const seam=ridge(h-.88-.24*a-.37*tower,.71)
       cut=.24*seam*(.4+flow)+.39*pocket*(.43+.64*seam)+.16*toe+1.07*chamber
       const nose=rise(.48,.16,Math.abs(slice.edge+.34))*rise(.1,.65,1-vein)*slice.weight
-      depth=.54*tower+.38*low+.16*a+.087*w+.55*panels+.34*slice.face
-        +.27*ledge+.47*joint+cut-.16*nose-.22
+      depth=.69*tower+.51*low+.17*a+.069*w+.76*panels+.35*slice.face
+        +.21*ledge+.35*joint+cut-.17*nose-.23
       blush=clamp(.71*ridge(slice.edge+.22,.22)*slice.weight+.38*toe+.18+.38*low+.32*chamber)
       oxide=clamp(.54*ledge+.34*joint)*(.45+.51*flow)
     }
     // A broad roll-off at the crest removes the thin lip of a cut heightfield.
     const rim=rise(.892,1,t)
-    const offset=clamp(depth+.071*fleck*(dry?rise(.35,1.36,h):1)+.42*rim,-.83,1.53)*Math.min(1,c.width*.31)
+    const offset=relief(depth+(dry?.009:alpine?.038:.057)*fleck+.42*rim)*Math.min(1,c.width*.31)
     const d=half+offset
     const wet=dry?0:clamp(.85*rise(.82,.1,h)+.59*flow+.12*cut)
     const growth=dry?0:clamp(.64*rim+.42*flow+.3*joint+.22*w+.17*ledge-.11)
-    const light=clamp(1-.48*joint-.32*cut-.21*ledge+.19*a+.1*w,.3,1.15)
+    const light=dry?clamp(1-.27*joint-.16*cut-.12*ledge+.07*a+.034*w,.52,1.12)
+      :clamp(1-(alpine?.23:.39)*joint-.24*cut-.175*ledge+.16*a+.091*w,.33,1.15)
     const stain=clamp(.16+.51*flow+.28*wet+.19*w)
-    const rgb=alpine?[.226+.11*blush-.088*stain,.233+.1*blush-.077*stain,.221+.11*blush-.055*stain]
-      :dry?[.441+.135*blush+.065*oxide,.142+.158*blush-.033*oxide,.071+.148*blush-.032*oxide]
+    const rgb=alpine?[.142+.149*blush-.063*stain+.093*oxide,.16+.123*blush-.044*stain+.036*oxide,.157+.108*blush-.03*stain]
+      :dry?[.38+.14*blush+.038*oxide,.092+.09*blush-.024*oxide,.044+.043*blush-.017*oxide]
       :[.112+.167*blush+.088*oxide-.076*stain,.112+.151*blush+.02*oxide-.064*stain,.103+.147*blush-.023*oxide-.053*stain]
-    return {p:point(c,sign*d,h),d,h,rgb:rgb.map(v=>v*light),
+    // Diffuse sky is more restricted at the base of a deep slit. Keep
+    // the profile broad so the exposure does not trace individual rows.
+    const sky=rise(.14,1.04,(h+1.24)/(c.width*1.36))
+    const shade=dry?.69+.41*sky:alpine?.83+.24*sky:.92+.11*sky
+    return {p:point(c,sign*d,h),d,h,rgb:rgb.map(v=>v*light*shade),
       mask:[rim,wet,joint,growth],ao:clamp(light-.09*wet,.28,1)}
   }
 
@@ -202,17 +266,25 @@ export function field(seed,material){
     const a=fbm2(s*1.41+4,h*2.17,3),w=fbm2(s*5.7,h*6.2,2)
     const v=h+.058*a+.032*w+.064*s
     const u=s+.117*a+.039*w
-    if(dry||alpine){
-      // A scoured limestone chute deepens towards a swirl at the water
-      // line. In a dry slot, the former stream sweeps from wall to wall.
+    if(dry){
+      const port=rise(3.24,.84,Math.abs(s))*rise(4.09,1.76,h)*fade
+      const axis=s+.59*Math.sin(h*1.36+.44*s)-.47*h
+      const relief=.85*ridge(axis,1.54)-.39*ridge(axis+1.7,1.6)+.28*ridge(h-.61+.37*Math.sin(s),.88)
+      sample.d=mix(sample.d,c.width*.5+relief+.043*a,port*.78)
+      sample.p=point(c,sign*sample.d,h)
+      sample.ao*=1-port*.16*ridge(axis,1.54)
+      return
+    }
+    if(alpine){
+      // A limestone chute deepens towards a swirl at the water line.
       const bend=u+.31*Math.sin(v*1.31)-.34*v+.19
       const port=(1-rise(1.18,2.88,Math.abs(s)))*(1-rise(2.07,4.04,h))*fade
-      const groove=ridge(v-.68+.23*Math.sin(.94*u+.25*v),alpine?.92:.81)
+      const groove=ridge(v-.68+.23*Math.sin(.94*u+.25*v),.92)
       const pit=1-rise(.38,1.27,Math.hypot((bend+.57)*1.13,(v-.33)*1.44))
-      const scour=alpine?.95*pit+.27*groove:.77*groove+.27*Math.sin(.85*v+.96*u)
+      const scour=.95*pit+.27*groove
       const flutes=ridge(bend-.47,.53)+.6*ridge(bend+1.33,.49)
       const retreat=.038+.32*flutes+scour+.081*a+.043*w
-      sample.d=mix(sample.d,c.width*.5+retreat,port*(alpine?.74:.937*rise(-.26,.91,h)))
+      sample.d=mix(sample.d,c.width*.5+retreat,port*.74)
       sample.p=point(c,sign*sample.d,h)
       sample.ao*=1-port*.31*scour
       return

@@ -452,9 +452,9 @@ export function fixedSurface(geometry,spec,grid) {
   // The spanning plan is still useful for broad-phase queries. Only the
   // two roots of an arch should stamp the ground beneath it. Split by
   // pre-placement coordinates so yaw cannot merge the two contacts.
-  // Multi-part landforms can enclose clear ground between the outcrop,
-  // fan and outer stacks. Keep one contact hull per grounded part.
-  const parts=geometry.kind==='landform'?geometry.parts:null
+  // A broad hull can fill a karst passage or put a mark directly under
+  // a hanging column. Keep one hull per body that crosses the ground.
+  const parts=!geometry.collisionBands&&geometry.parts?.length?geometry.parts:null
   const feet=geometry.collisionBands?[[],[]]:parts?parts.map(()=>[]):null
   let part=0
   for(let j=0;j<p.length;j+=3) {

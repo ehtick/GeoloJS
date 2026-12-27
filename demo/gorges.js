@@ -6,7 +6,7 @@ export const gorges={
   alpine:{title:'Alpine narrows',place:'Schratten limestone',material:'limestone',water:true,
     note:'A narrow Alpine river cuts across tilted beds. Follow the cold water past the undercut walls and the wedged stone.'},
   slot:{title:'Dry slot',place:'Red sandstone',material:'sandstone',water:false,
-    note:'A dry wash winds below stepped red pillars. Pale bands cross the joints and continue into the fallen block.'}
+    note:'Follow the wash around the sweeping curves. Pale bands cross the joints and continue into the fallen block.'}
 }
 
 const lines={

@@ -84,50 +84,78 @@ export function streamSurface(geometry,camera,level=-.095,coast=false,lift=null,
     const contact=smoothstep(-.7,.32,along).mul(smoothstep(-1.54,-.54,dist))
     bank=mix(float(1),smoothstep(-.21,.46,dist),contact)
   }
+  // Derive shore attenuation and downstream turbulence from the same
+  // bathymetry and footprint as the bed. The wet front follows a moving
+  // block only once it hits the water.
+  let edge,wake
+  if(reach){
+    const uv=p.div(vec2(24,80)).add(vec2(.5,.7))
+    const blockage=(x,z)=>{
+      const a=texture(reach.ao,uv.add(vec2(x/24,z/80)))
+      const hit=mix(a.r,a.g,reach.impact)
+      // Blue marks triangles actually crossing the surface. The two
+      // occlusion channels gate the imprint of an airborne block.
+      return a.b.mul(hit.mul(-.69).add(1))
+    }
+    edge=blockage(0,0)
+    const upstream=blockage(0,.17),trail=blockage(.083,.58).add(blockage(-.083,.58)).mul(.5)
+    const rapid=smoothstep(.019,.087,depth).mul(smoothstep(.09,.19,depth).oneMinus())
+    wake=upstream.mul(.79).add(trail.mul(.47)).mul(edge.mul(-.59).add(1))
+      .add(rapid.mul(reach.alpine?.31:.11)).add(edge.mul(.56)).min(1)
+  }
   const wind=drift.y.mul(1.48).add(.78).clamp(.24,1.25).add(shallow.mul(.3))
-  const reachSpeed=reach?.alpine?1.84:1
+  const reachSpeed=reach?wake.mul(reach.alpine?1.54:.84).add(reach.alpine?1.36:.84):1
   const slope=swell.mul(.183).add(chop.mul(.194)).add(cap.mul(.109)).mul(wind)
-    .add(drift.mul(.059)).mul(coast?1.27:sample?.84:1.07*reachSpeed)
+    .add(drift.mul(.059)).mul(coast?1.27:sample?.84:reach?reachSpeed:1.07)
   const nx=reach?slope.y:slope.x,nz=reach?slope.x.negate():slope.y
-  const normal=vec3(nx,1,nz).normalize()
+  const normal=vec3(nx,1,reach?nz.sub(reach.grade):nz).normalize()
   const eye=cameraPosition.sub(at).normalize()
   const cosine=eye.dot(normal).clamp(0,1)
   const fresnel=cosine.oneMinus().pow(5).mul(.98).add(.02)
   const path=depth.div(cosine.mul(.31).add(.68))
   const absorb=path.mul(-1.51).exp().oneMinus()
   const sun=vec3(.681,.58,.449)
-  const glitter=eye.add(sun).normalize().dot(normal).clamp(0,1).pow(574).mul(1.48)
+  const glitter=eye.add(sun).normalize().dot(normal).clamp(0,1).pow(574).mul(reach?.66:1.48)
   const offset=vec2(nx.mul(.106),nz.mul(.144)).mul(smoothstep(.002,.17,depth).mul(.81).add(.19))
-  reflection.uvNode=reflection.uvNode.add(bank?offset.mul(bank):offset)
+  reflection.uvNode=reflection.uvNode.add(bank?offset.mul(bank):reach?offset.mul(edge.mul(-.87).add(1)):offset)
   reflection.target.rotation.x=-Math.PI/2-Math.atan(reach?.grade??0)
   reflection.target.position.y=level
-  const tint=reach?.alpine?mix(vec3(.091,.236,.192),vec3(.014,.092,.098),smoothstep(.064,.63,depth)):coast?mix(vec3(.135,.199,.176),vec3(.036,.105,.126),smoothstep(.025,.52,depth)):
+  const tint=reach?.alpine?mix(vec3(.071,.204,.172),vec3(.009,.065,.081),smoothstep(.058,.54,depth)):coast?mix(vec3(.135,.199,.176),vec3(.036,.105,.126),smoothstep(.025,.52,depth)):
     mix(vec3(.081,.128,.097),vec3(.021,.071,.061),smoothstep(.015,.19,depth))
-  const bounce=fresnel.mul(reach?reach.alpine?.56:.69:sample?.72:.805).add(reach?.alpine?.083:sample?.14:.182)
+  const bounce=fresnel.mul(reach?reach.alpine?.67:.74:sample?.72:.805).add(reach?reach.alpine?.086:.123:sample?.14:.182)
   const opacity=bounce.add(bounce.oneMinus().mul(absorb)).clamp(.04,1)
   // Near a vertical face the camera can sample beyond the clipped mirror.
   // Fade that narrow band to water in shade instead of leaking the sky.
-  const reflected=bank?mix(tint.mul(vec3(.79,.65,.56)),reflection.rgb.mul(1.28),bank):reflection.rgb.mul(1.34)
+  const reflected=bank?mix(tint.mul(vec3(.79,.65,.56)),reflection.rgb.mul(1.28),bank):reflection.rgb.mul(reach?1.13:1.34)
   mat.colorNode=mix(tint,reflected,bounce.div(opacity)).add(vec3(1,.907,.74).mul(glitter))
   if(reach){
-    // White water is tied to shallows and the lee of real stones. A
-    // longer downstream trail distinguishes a rapid from the quiet creek.
-    const bankUV=p.div(vec2(24,80)).add(vec2(.5,.7))
-    const wakeAt=offset=>{
-      const ground=texture(reach.ao,bankUV.add(offset))
-      return mix(ground.r,ground.g,reach.impact).oneMinus()
-    }
-    const rock=wakeAt(vec2(0,.0013)),lee=wakeAt(vec2(.0008,.0059))
-    const driftUV=local.mul(vec2(.44,1.42)).sub(phase.mul(vec2(reach.alpine?.55:.132,0)))
-    const rush=texture(map,driftUV.add(swell.mul(.315)).add(chop.mul(.13))).rg
-    const wake=rock.mul(.73).add(lee.mul(.54)).add(shallow.mul(.32))
-    const white=smoothstep(.57,.84,rush.r.mul(.62).add(rush.g.mul(.38)).add(cap.g.mul(.42)).add(swell.r.mul(.48)))
-    const channel=mix(float(.33),float(1.23),smoothstep(.021,.34,depth))
-    const bores=smoothstep(.41,.64,drift.r.mul(.68).add(drift.g).add(.33).add(swell.g.mul(.73)))
-    const turbulence=reach.alpine?bores.mul(.58).add(wake.mul(1.27)).add(.083):wake.mul(.52)
-    const foam=white.mul(turbulence).mul(channel).mul(smoothstep(.009,.058,depth)).min(.95)
-    mat.colorNode=mix(mat.colorNode,vec3(.69,.78,.77),foam)
-    mat.opacityNode=mix(opacity,float(.97),foam)
+    // Only the lee of exposed stones and shallow runs entrain air.
+    // Two bands advect at slightly different rates to break up long
+    // white threads, leaving the centre of deep pools reflective.
+    const advect=phase.mul(reach.alpine?1.04:.36)
+    const uv=local.sub(vec2(advect,0)).mul(vec2(.69,1.09)).add(swell.mul(.22))
+    const streak=texture(map,uv.add(chop.mul(.113))).rg
+    const fleck=texture(map,uv.yx.mul(2.27).add(vec2(0,advect.mul(.37))).add(cap.mul(.16))).ba
+    const shear=streak.r.mul(.41).add(streak.g.mul(.28)).add(fleck.g.mul(.31)).add(chop.r.mul(.32))
+    const white=smoothstep(.492,.791,shear).mul(fleck.r.mul(.73).add(.34))
+    const active=smoothstep(.027,.155,wake)
+    const foam=white.mul(wake).mul(reach.alpine?1.62:.73).mul(smoothstep(.005,.063,depth)).min(.84)
+    const fractured=wake.mul(active).mul(streak.g).mul(reach.alpine?.34:.24)
+    const light=edge.mul(-.51).add(1)
+    // Resolve the thin strip of skylight on small facets that a
+    // reduced planar reflection cannot see. Break it at the banks.
+    const ray=normal.mul(cosine.mul(2)).sub(eye)
+    const glint=smoothstep(.26,.69,ray.y).mul(smoothstep(.025,.216,ray.x.abs()).oneMinus())
+    const flicker=cap.g.add(chop.g).add(swell.r).mul(.63).add(.46).clamp(0,1)
+    const gleam=glint.mul(flicker).mul(reach.alpine?.137:.091)
+    // Broad sky fills the ripples facing upstream. Only the broken
+    // facets turn silver, so an intact pool stays dark between them.
+    const crest=smoothstep(.225,.432,cap.g.add(swell.g).add(chop.r.mul(.54)))
+    const sparkle=crest.mul(glint.mul(.8).add(.22)).mul(wake.add(.26)).mul(reach.alpine?1.09:.51)
+    const pool=mix(mat.colorNode,vec3(.16,.33,.32),fractured)
+      .add(vec3(.79,.88,1).mul(gleam.add(sparkle))).mul(light)
+    mat.colorNode=mix(pool,vec3(.69,.78,.76),foam)
+    mat.opacityNode=mix(opacity,float(.97),foam.add(edge.mul(.22)).min(1))
   }
   if(!reach)mat.opacityNode=opacity
   mat.addEventListener('dispose',()=>{reflection.dispose();map.dispose()})
@@ -162,30 +190,53 @@ export function reflectedBank(cell,game=false) {
     const step=cell.gorge?(cliff?.52:.16):game?(cliff?.31:.127):cliff?.168:part.vertices>128?.066:.044
     m.clear()
     const end=part.start+part.count
+    function index(v,locked=false) {
+      if(vertex[v]!==-1)return vertex[v]
+      const t=v*3
+      const key=Math.floor(p[t]/step)+2048*(Math.floor(p[t+1]/step)+2048*Math.floor(p[t+2]/step))
+      let id=locked?undefined:m.get(key)
+      if(id===undefined){
+        id=xyz.length/3
+        if(!locked)m.set(key,id)
+        xyz.push(p[t],p[t+1],p[t+2])
+        if(fall)proxy.vertices.push(v-part.vertex)
+        const sun=(elbe?-.585:.598)*n[t]+.632*n[t+1]+.489*n[t+2]
+        const light=(.46+.87*Math.max(0,sun))*(.33+.67*(ao?.[v]??1))
+        // Project the same subdued crust into the water. Bright green
+        // on every upward facet reads as foliage in the low banks.
+        const moss=cell.material!=='limestone'&&exposure?.[v]>122&&n[t+1]>.51
+        if(elbe)color.push(rgb[t]*light*(moss?.63:.741),rgb[t+1]*light*.736,rgb[t+2]*light*(moss?.549:.781))
+        else color.push(rgb[t]*light*(moss?.36:.85),rgb[t+1]*light*(moss?.84:.88),rgb[t+2]*light*(moss?.29:.84))
+      }
+      vertex[v]=id
+      return id
+    }
+    if(cell.gorge&&cliff&&part.grid){
+      // A spatial weld chooses a different representative in each reach
+      // and opens bright slits in the reflection. The nested wall lattice
+      // has an identical low-resolution boundary at every station.
+      const {columns,levels,rows}=part.grid
+      let previous=null,start=part.vertex
+      for(const [j,key] of columns.entries()){
+        const endColumn=!j||j===columns.length-1
+        const n=endColumn?rows+1:levels.length
+        if(key%4===0){
+          const col=[]
+          for(let k=0;k<n;k++){
+            if((endColumn?k:levels[k])%4)continue
+            const a=index(start+k,true),l=col.length
+            if(previous&&l)tri.push(previous[l-1],col[l-1],a,previous[l-1],a,previous[l])
+            col.push(a)
+          }
+          previous=col
+        }
+        start+=n
+      }
+      continue
+    }
     for(let k=part.start;k<end;k+=3) {
       const a=i[k],b=i[k+1],c=i[k+2]
       if(Math.max(p[3*a+1],p[3*b+1],p[3*c+1])<(cell.gorge?-1.35:-.116))continue
-      function index(v) {
-        if(vertex[v]!==-1)return vertex[v]
-        const t=v*3
-        const key=Math.floor(p[t]/step)+2048*(Math.floor(p[t+1]/step)+2048*Math.floor(p[t+2]/step))
-        let id=m.get(key)
-        if(id===undefined){
-          id=xyz.length/3
-          m.set(key,id)
-          xyz.push(p[t],p[t+1],p[t+2])
-          if(fall)proxy.vertices.push(v-part.vertex)
-          const sun=(elbe?-.585:.598)*n[t]+.632*n[t+1]+.489*n[t+2]
-          const light=(.46+.87*Math.max(0,sun))*(.33+.67*(ao?.[v]??1))
-          // Project the same subdued crust into the water. Bright green
-          // on every upward facet reads as foliage in the low banks.
-          const moss=cell.material!=='limestone'&&exposure?.[v]>122&&n[t+1]>.51
-          if(elbe)color.push(rgb[t]*light*(moss?.63:.741),rgb[t+1]*light*.736,rgb[t+2]*light*(moss?.549:.781))
-          else color.push(rgb[t]*light*(moss?.36:.85),rgb[t+1]*light*(moss?.84:.88),rgb[t+2]*light*(moss?.29:.84))
-        }
-        vertex[v]=id
-        return id
-      }
       const A=index(a),B=index(b)
       if(A===B)continue
       const C=index(c)

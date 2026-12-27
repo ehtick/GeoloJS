@@ -1,5 +1,6 @@
 import {batch} from './batch.js'
-import {field,frames,clamp} from './gorge-field.js'
+import {field,frames,clamp,rise} from './gorge-field.js'
+import {heightAt} from './contact.js'
 import {wall} from './gorge-wall.js'
 import {channel} from './gorge-bed.js'
 import {land,lodge,debris} from './gorge-debris.js'
@@ -19,8 +20,15 @@ function surface(m,id,material) {
     const u=p[b]-p[a],v=p[b+1]-p[a+1],w=p[b+2]-p[a+2]
     const x=p[c]-p[a],y=p[c+1]-p[a+1],z=p[c+2]-p[a+2]
     const l=v*z-w*y,k=w*x-u*z,r=u*y-v*x
-    const weight=(f>=visible?.025:1)/(Math.sqrt(l*l+k*k+r*r)||1)
+    // Angle weighting prevents long, thin zipper triangles from turning
+    // a smooth bend into a fan of grooves at a change of resolution.
+    const length=Math.sqrt(l*l+k*k+r*r)
+    if(!length)continue
+    const dot=u*x+v*y+w*z
+    const A=Math.atan2(length,dot),B=Math.atan2(length,u*u+v*v+w*w-dot)
+    const scale=(f>=visible?.025:1)/length
     for(const n of [a,b,c]) {
+      const weight=(n===a?A:n===b?B:Math.PI-A-B)*scale
       normals[n]+=l*weight;normals[n+1]+=k*weight;normals[n+2]+=r*weight
     }
   }
@@ -52,6 +60,20 @@ function seated({rock,placements},i) {
   return {part,placement:placements[i]}
 }
 
+// A shared vertex can round outside either adjacent bed in Float32.
+// Interpolate along the common edge instead of selecting a triangle on
+// just one side of it. Both sections then get the same contact shade.
+function stationFloor(p,width,last,x,z) {
+  const start=last?p.length-3*width:0,end=start+3*(width-1)
+  const along=Math.abs(p[end]-p[start])>Math.abs(p[end+2]-p[start+2])?0:2
+  const value=along?z:x
+  for(let i=start;i<end;i+=3){
+    const u=p[i+along],v=p[i+along+3],t=(value-u)/(v-u)
+    if(t>=0&&t<=1)return p[i+1]+(p[i+4]-p[i+1])*t
+  }
+  return NaN
+}
+
 function assemble(cfg,previous) {
   const {a,lod,material,fall,scree,chock}=cfg
   const channelData=previous??channel(cfg)
@@ -72,6 +94,10 @@ function assemble(cfg,previous) {
     // Recompute normals from the seated coordinates.
     detached.slab.p=slab.positions
     slab.normals=surface(detached.slab,'fall',material).normals
+    // The detached skin lands in the shade of its own overhang. Its
+    // old sky visibility on the wall overexposes the fresh, upturned rim.
+    const shelter=material==='limestone'?.65:material==='sandstone'?.71:.88
+    for(let i=0;i<slab.visibility.length;i++)slab.visibility[i]*=shelter
     parts.push(slab)
   }
   if(chock) {
@@ -98,6 +124,24 @@ function assemble(cfg,previous) {
     if(part.masks)rock.masks.set(part.masks,4*range.vertex)
     if(part.visibility)rock.visibility.set(part.visibility,range.vertex)
     if(part.exposure)rock.exposure.set(part.exposure,range.vertex)
+  }
+  // Use the seating triangles on both sides of the contact line.
+  // Min, rather than a second multiply, also keeps a reused block's
+  // visibility identical to a cold build.
+  const ceiling=Math.max(cfg.a.y,cfg.b.y)+1.08,columns=bed.positions.length*4/(3*line.length)
+  for(const {vertex,vertices,grid} of rock.ranges){
+    const width=grid?grid.rows+1:0
+    const last=grid?vertex+width+(grid.columns.length-2)*grid.levels.length:0
+    for(let v=vertex;v<vertex+vertices;v++){
+      const i=3*v,p=rock.positions
+      if(p[i+1]>ceiling)continue
+      const edge=grid&&(v<vertex+width||v>=last&&v<last+width)
+      const floor=edge?stationFloor(bed.positions,columns,v>=last,p[i],p[i+2]):heightAt(bed,p[i],p[i+2])
+      if(!Number.isFinite(floor))continue
+      const gap=p[i+1]-floor
+      const lift=.12+.59*rise(-.027,.124,gap)+.29*rise(.076,.48,gap)
+      rock.visibility[v]=Math.min(rock.visibility[v],lift)
+    }
   }
   if(detached){
     const start=rock.ranges.find(r=>r.id===fall).vertex,block=rock.ranges[2].vertex

@@ -42,11 +42,12 @@ export function studyTerrain(){
 
 // A subdued horizon behind the scale model. It stays in the scene's
 // linear working space and passes through the same exposure as the rock.
-export function studySky(){
+export function studySky(studio=false,coast=false){
   const sphere=new T.SphereGeometry(88,16,8)
   const sky=new T.MeshBasicNodeMaterial({side:T.BackSide,depthWrite:false,fog:false})
-  const low=vec3(.276,.338,.392),high=vec3(.065,.086,.117)
-  sky.colorNode=mix(low,high,smoothstep(1,38,positionWorld.y))
+  const low=!studio?vec3(.276,.338,.392):coast?vec3(.154,.208,.261):vec3(.039,.049,.062)
+  const high=!studio?vec3(.065,.086,.117):coast?vec3(.024,.043,.073):vec3(.005,.009,.016)
+  sky.colorNode=mix(low,high,smoothstep(studio?-8:1,studio?33:38,positionWorld.y))
   const dome=new T.Mesh(sphere,sky)
   dome.name='Studio horizon'
   dome.renderOrder=10
